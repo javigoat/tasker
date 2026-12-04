@@ -1,0 +1,12 @@
+name = "tasker"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# Create the KV namespace in the Cloudflare dashboard (or `npx wrangler kv namespace create TASKS`)
+# and paste its id below.
+[[kv_namespaces]]
+binding = "TASKS"
+id = "PASTE_KV_NAMESPACE_ID_HERE"
+
+[vars]
+MODEL = "claude-haiku-5-5"
