@@ -172,7 +172,12 @@ async function api(path, opts = {}) {
   try { r = await fetch(base + path, { ...opts, headers: { authorization: "Bearer " + c.token, "content-type": "application/json" } }); }
   catch { throw new Error(`Couldn't reach ${base}. Check the Worker URL (open it in Safari — it should show {"ok":true}).`); }
   const d = await r.json().catch(() => ({}));
-  if (r.status === 401) throw new Error("Connected, but the app token doesn't match APP_TOKEN in Cloudflare.");
+  if (r.status === 401) {
+    let info = {}; try { info = await (await fetch(base + "/")).json(); } catch {}
+    throw new Error(info.tokenSet === false
+      ? "Connected, but the Worker has no APP_TOKEN secret yet. Add it in Cloudflare (Settings → Variables and Secrets)."
+      : `Token doesn't match. You entered ${c.token.length} characters; the Worker's APP_TOKEN has ${info.tokenLength ?? "?"}.`);
+  }
   if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
   return d;
 }

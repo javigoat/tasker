@@ -394,7 +394,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { headers: cors() });
-    if (url.pathname === "/") return json({ ok: true, app: "tasker" });
+    if (url.pathname === "/") return json({ ok: true, app: "tasker", tokenSet: !!env.APP_TOKEN, tokenLength: (env.APP_TOKEN || "").length, storage: !!env.TASKS });
 
     const m = url.pathname.match(/^\/mcp\/([^/]+)\/?$/);
     if (m) {
