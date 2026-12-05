@@ -96,7 +96,10 @@ label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
       <button class="btn" id="addPlain">Add lines</button>
       <button class="btn ai" id="addAi">✨ Organize with Claude</button>
     </div>
+    <p class="hint" id="aiHint">Want Claude to sort a messy dump? In the Claude app, say: “Add to Tasker: …” — it files everything into Tasks, Free time and Maybe.</p>
   </section>
+
+  <section class="card" id="planHint"><p class="hint" style="margin:0">To plan your day, ask Claude: “Plan my day in Tasker — I’m post-call, 2 free hours.” Today updates here automatically.</p></section>
 
   <section class="card" id="planCard">
     <input id="ctx" placeholder="Optional: how's today? (e.g. post-call, 2 free hours)">
@@ -129,7 +132,7 @@ label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
 <script>
 const LS = "tasker.tasks.v1", CFG = "tasker.cfg.v1";
 const $ = (s) => document.querySelector(s);
-const S = { tasks: load(), view: "today", openId: null, busy: null };
+const S = { tasks: load(), view: "today", openId: null, busy: null, ai: localStorage.getItem("tasker.ai") === "1" };
 
 function load() { try { return JSON.parse(localStorage.getItem(LS)) || []; } catch { return []; } }
 function cfg() { try { return JSON.parse(localStorage.getItem(CFG)) || {}; } catch { return {}; } }
@@ -172,7 +175,7 @@ async function push() {
 }
 async function pull() {
   if (!cfg().url || syncing) return; syncing = true;
-  try { const d = await api("/tasks"); S.tasks = merge(S.tasks, d.tasks); localStorage.setItem(LS, JSON.stringify(S.tasks)); setSync("synced"); render(); }
+  try { const d = await api("/tasks"); S.ai = !!d.ai; localStorage.setItem("tasker.ai", S.ai ? "1" : "0"); S.tasks = merge(S.tasks, d.tasks); localStorage.setItem(LS, JSON.stringify(S.tasks)); setSync("synced"); render(); }
   catch (e) { setSync("offline"); } finally { syncing = false; }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pull(); });
@@ -297,9 +300,9 @@ function editor(t, sub) {
     const lst = L(t);
     if (lst === "someday") { const b = el("button", "btn sm", "▶ Do today"); b.onclick = () => { upd(t.id, { list: "active", today: true }); say(`Moved to Today: ${t.title}`); }; a.append(b); }
     if (lst === "maybe") {
-      const th = el("button", "btn sm", "✨ Think it through"); th.onclick = () => think(t, th); a.append(th);
+      if (S.ai) { const th = el("button", "btn sm", "✨ Think it through"); th.onclick = () => think(t, th); a.append(th); }
       const go = el("button", "btn sm", "✓ Commit"); go.onclick = () => { upd(t.id, { list: "active" }); say(`Committed — now in Tasks: ${t.title}`); }; a.append(go);
-    } else { const bd = el("button", "btn sm", "✨ Break down"); bd.onclick = () => breakdown(t, bd); a.append(bd); }
+    } else if (S.ai) { const bd = el("button", "btn sm", "✨ Break down"); bd.onclick = () => breakdown(t, bd); a.append(bd); }
   }
   const add1 = el("button", "btn sm", "+ Step"); add1.onclick = () => { const s = prompt("Step"); if (s && s.trim()) add([mk({ title: s.trim(), parentId: sub ? t.parentId : t.id })]); };
   a.append(add1, el("span"));
@@ -337,7 +340,10 @@ function render() {
   $("#hdr").firstChild.textContent = TITLES[v];
   $("#sub").textContent = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   $("#intro").textContent = INTROS[v] || ""; $("#intro").style.display = INTROS[v] ? "" : "none";
-  $("#planCard").style.display = v === "today" ? "" : "none";
+  $("#planCard").style.display = v === "today" && S.ai ? "" : "none";
+  $("#planHint").style.display = v === "today" && !S.ai ? "" : "none";
+  $("#addAi").style.display = S.ai ? "" : "none";
+  $("#aiHint").style.display = S.ai || v === "done" ? "none" : "";
   $("#dumpCard").style.display = v === "done" ? "none" : "";
   $("#dump").placeholder = v === "someday" ? "Add free-time stuff, one per line" : v === "maybe" ? "Add ideas you're unsure about, one per line" : "Brain dump — everything on your mind. One task per line, or just ramble.";
   $("#cToday").textContent = top.filter(isToday).length;
@@ -352,7 +358,7 @@ function render() {
       .forEach(([l, n]) => { const d = el("div"); d.append(el("b", "", n), el("span", "", l)); stats.append(d); });
   }
   const list = $("#list"); list.innerHTML = "";
-  if (!rows.length) list.append(el("li", "empty", EMPTY[v]));
+  if (!rows.length) list.append(el("li", "empty", v === "today" && !S.ai ? "Nothing on today. Star (★) tasks to pull them in, or ask Claude to plan your day." : EMPTY[v]));
   let last = null;
   rows.forEach((t) => {
     if (v === "done") { const lbl = t.doneAt ? dayLabel(t.doneAt) : "Earlier"; if (lbl !== last) { list.append(el("li", "day", lbl)); last = lbl; } }
@@ -369,7 +375,7 @@ $("#sSave").onclick = () => { localStorage.setItem(CFG, JSON.stringify({ url: $(
 $("#sTest").onclick = async () => {
   const keep = localStorage.getItem(CFG);
   localStorage.setItem(CFG, JSON.stringify({ url: $("#sUrl").value.trim(), token: $("#sTok").value.trim() }));
-  try { const d = await api("/tasks"); $("#sOut").textContent = `✅ Connected — ${d.tasks.filter((t) => !t.deleted).length} tasks on the server.`; }
+  try { const d = await api("/tasks"); $("#sOut").textContent = `✅ Connected — ${d.tasks.filter((t) => !t.deleted).length} tasks on the server. In-app AI: ${d.ai ? "on" : "off (use Claude via the connector)"}.`; }
   catch (e) { $("#sOut").textContent = "❌ " + e.message; }
   finally { keep ? localStorage.setItem(CFG, keep) : localStorage.removeItem(CFG); }
 };

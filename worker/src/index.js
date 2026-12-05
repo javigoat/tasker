@@ -1,5 +1,7 @@
 // Tasker Worker: task storage (KV), Claude AI proxy, and an MCP connector.
-// Secrets: APP_TOKEN, ANTHROPIC_API_KEY. KV binding: TASKS. Optional var: MODEL.
+// Secret: APP_TOKEN. Optional secret: ANTHROPIC_API_KEY (turns on the in-app ✨ buttons; costs API credits).
+// Without it, Claude does the thinking through the MCP connector on your regular Claude plan.
+// KV binding: TASKS. Optional var: MODEL.
 
 const KEY = "tasks";
 const TOMBSTONE_TTL = 30 * 864e5; // purge deleted tasks after 30 days
@@ -55,7 +57,7 @@ function newTask(p) {
 
 // ---------- Claude ----------
 async function claude(env, system, user, tool) {
-  if (!env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY secret not set on the Worker");
+  if (!env.ANTHROPIC_API_KEY) throw new Error("In-app AI is off (no API key). Ask Claude through the Tasker connector instead.");
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -197,6 +199,15 @@ async function aiThink(env, body) {
 }
 
 // ---------- MCP connector ----------
+const MCP_INSTRUCTIONS = [
+  "Tasker is the user's personal task list (a busy family medicine resident). Call list_tasks before editing so you have ids.",
+  "Lists: active = real to-dos; someday = 'Free time', low-stakes take-it-or-leave-it things; maybe = ideas they're unsure they want to do.",
+  "Brain dump: turn their messy text into clean tasks (verb-first titles under 70 chars, priority 1 high / 2 normal / 3 low, due dates as YYYY-MM-DD resolved from today), sort each into a list by how they describe it, skip duplicates of existing tasks, and add them with add_tasks. Add subtasks with parent_id only when a task clearly has several steps.",
+  "Break down: add 3-7 small ordered steps with add_tasks using parent_id.",
+  "Plan my day: list open and someday tasks, pick a realistic list (at most 7, must-dos first, free-time items only if they have spare time), call set_today, then explain the plan in 1-2 sentences.",
+  "Think it through (maybe items): write a short brief — why, why not, effort, smallest first step, one deciding question — and save it with update_task notes (append; keep existing notes).",
+  "Keep replies short and confirm what changed.",
+].join(" ");
 const PRI = { 1: "high", 2: "normal", 3: "low" };
 const L = (t) => t.list || "active";
 const MCP_TOOLS = [
@@ -241,6 +252,11 @@ const MCP_TOOLS = [
       },
       required: ["id"],
     },
+  },
+  {
+    name: "set_today",
+    description: "Replace today's plan: the given task ids become today's list in this order (must-dos first); every other active task is taken off today. Free-time tasks included here move to active.",
+    inputSchema: { type: "object", properties: { ids: { type: "array", items: { type: "string" } } }, required: ["ids"] },
   },
   {
     name: "delete_task",
@@ -306,6 +322,19 @@ async function callTool(env, name, a = {}) {
       return `Updated: ${t.title}${t.done ? " (done)" : ""}`;
     });
   }
+  if (name === "set_today") {
+    const ids = Array.isArray(a.ids) ? a.ids : [];
+    return mutate(env, (tasks) => {
+      const now = Date.now(), pos = new Map(ids.map((id, i) => [id, i])), picked = [];
+      for (const t of tasks) {
+        if (t.deleted || t.done) continue;
+        if (pos.has(t.id)) { Object.assign(t, { today: true, list: "active", order: now + pos.get(t.id), updatedAt: now }); picked.push(t); }
+        else if (t.today) Object.assign(t, { today: false, updatedAt: now });
+      }
+      if (!picked.length) throw new Error("None of those ids matched open tasks. Call list_tasks first.");
+      return "Today's plan:\n" + picked.sort((x, y) => x.order - y.order).map((t, i) => `${i + 1}. ${t.title}`).join("\n");
+    });
+  }
   if (name === "delete_task") {
     return mutate(env, (tasks) => {
       const ids = new Set([a.id]);
@@ -330,7 +359,7 @@ async function rpc(env, msg) {
         protocolVersion: params.protocolVersion || "2025-06-18",
         capabilities: { tools: {} },
         serverInfo: { name: "tasker", version: "1.0.0" },
-        instructions: "The user's personal task list. Call list_tasks before editing so you have ids.",
+        instructions: MCP_INSTRUCTIONS,
       });
     case "ping":
       return ok({});
@@ -377,7 +406,7 @@ export default {
     if (!safeEq(token, env.APP_TOKEN)) return json({ error: "unauthorized" }, 401);
 
     try {
-      if (url.pathname === "/tasks" && req.method === "GET") return json(await load(env));
+      if (url.pathname === "/tasks" && req.method === "GET") return json({ ...(await load(env)), ai: !!env.ANTHROPIC_API_KEY });
       if (url.pathname === "/tasks" && req.method === "PUT") {
         const { tasks = [] } = await req.json();
         const cur = await load(env);
