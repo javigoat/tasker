@@ -207,9 +207,9 @@ label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
 <dialog id="shop">
   <h2>Rewards <button class="btn sm" id="shopClose">Close</button></h2>
   <div id="shopStats" class="stats"></div>
-  <p class="hint" style="margin-top:-4px">Finishing a task earns its points as XP and coins. Spend coins on treats you set yourself.</p>
+  <p class="hint" style="margin-top:-4px">Finishing a task earns its points as XP and diamonds. Spend diamonds on treats you set yourself.</p>
   <div id="rewards"></div>
-  <div class="row"><input id="rTitle" placeholder="New reward (e.g. fancy coffee)"><input id="rCost" type="number" inputmode="numeric" min="1" placeholder="Coins" style="flex:0 0 90px"><button class="btn sm" id="rAdd">Add</button></div>
+  <div class="row"><input id="rTitle" placeholder="New reward (e.g. fancy coffee)"><input id="rCost" type="number" inputmode="numeric" min="1" placeholder="💎" style="flex:0 0 90px"><button class="btn sm" id="rAdd">Add</button></div>
   <div id="suggest" class="chips" style="margin-top:10px"></div>
   <label>Recently redeemed</label>
   <div id="redeemed" class="hint"></div>
@@ -279,6 +279,8 @@ const SORTS = {
   priority: (a, b) => a.priority - b.priority || effKey(a).localeCompare(effKey(b)) || a.order - b.order,
   custom: (a, b) => a.order - b.order,
 };
+const isWait = (t) => (t.wait || 0) > 0;
+const fmtWait = (d) => d % 30 === 0 ? `${d / 30} mo` : d % 7 === 0 ? `${d / 7} wk` : `${d} d`;
 const sortMode = (p) => (p && SORTS[p.sort] ? p.sort : "smart");
 const projFor = (t) => { const pid = projectOf(t); return pid ? byId(pid) : null; };
 const stepKids = (id, p) => kids(id).sort(SORTS[sortMode(p)]);
@@ -289,11 +291,21 @@ function projSum(p) {
   const hasKids = new Set(plan.map((t) => t.parentId).filter(Boolean));
   const leaves = plan.filter((t) => !hasKids.has(t.id));
   const total = leaves.reduce((s, t) => s + pts(t), 0), done = leaves.filter((t) => t.done).reduce((s, t) => s + pts(t), 0);
-  let next = null;
-  const walk = (list) => { for (const t of list) { if (next) return; if (t.done || L(t) !== "active") continue; const k = stepKids(t.id, p).filter((x) => L(x) === "active"); if (k.length) walk(k); else next = t; } };
+  // Next = first open step you can act on. A pending waiting step holds up the steps after it in its list.
+  let next = null; const waiting = [];
+  const walk = (list) => {
+    for (const t of list) {
+      if (t.done || L(t) !== "active") continue;
+      const k = stepKids(t.id, p).filter((x) => L(x) === "active");
+      if (k.length) { if (walk(k) === "found") return "found"; continue; }
+      if (isWait(t)) { waiting.push(t); return "blocked"; }
+      next = t; return "found";
+    }
+    return null;
+  };
   walk(projRoots(p));
   const cnt = (l) => mine.filter((t) => !t.done && L(t) === l && !(t.parentId && L(byId(t.parentId) || {}) === l)).length;
-  return { mine, leaves, left: leaves.filter((t) => !t.done).length, total, done, pct: total ? Math.round((done / total) * 100) : 0, next,
+  return { mine, leaves, left: leaves.filter((t) => !t.done).length, total, done, pct: total ? Math.round((done / total) * 100) : 0, next, waiting,
     someday: cnt("someday"), maybe: cnt("maybe"), doneCount: mine.filter((t) => t.done).length };
 }
 // Freeze what's on screen into custom order for every sibling group, then switch the project to custom.
@@ -323,26 +335,45 @@ function projPace(p) {
   const recent = tasks().filter((t) => t.done && (t.doneAt || 0) > since && projectOf(t) === p.id).reduce((s, t) => s + pts(t), 0);
   return Math.max(5, Math.round(recent / 4));
 }
+// Waiting steps (approvals, mail, processing) take calendar time, not effort: their clock starts when the step
+// before them finished, and they hold up the steps after them in the same list.
 function estimate(p) {
   const t0 = todayStr(), pace = projPace(p), perDay = pace / 7, eta = new Map();
   let cursor = 0, finish = null;
-  const visit = (t) => {
-    if (L(t) !== "active") return null;
+  const maxD = (a, b) => (!a ? b : !b ? a : a > b ? a : b);
+  const group = (list, start) => {
+    let prevAll = start, prevWait = start, latest = null;
+    for (const t of list) {
+      if (L(t) !== "active") continue;
+      const f = visit(t, isWait(t) ? prevAll : prevWait);
+      prevAll = maxD(prevAll, f); if (isWait(t)) prevWait = maxD(prevWait, f); latest = maxD(latest, f);
+    }
+    return latest;
+  };
+  const visit = (t, start) => {
     const ks = stepKids(t.id, p).filter((k) => L(k) === "active"), own = t.day || t.due || null;
-    if (t.done) { eta.set(t.id, { date: dateOf(t.doneAt || t.updatedAt), kind: "done" }); ks.forEach(visit); return null; }
+    if (t.done) { const d = dateOf(t.doneAt || t.updatedAt); eta.set(t.id, { date: d, kind: "done" }); group(ks, start); return d; }
     if (ks.length) {
-      let latest = null; for (const k of ks) { const d = visit(k); if (d && (!latest || d > latest)) latest = d; }
+      const latest = group(ks, start);
       const d = latest && (!own || latest > own) ? latest : own || latest;
       eta.set(t.id, { date: d, kind: own && d === own ? "fixed" : "est", late: !!(own && latest && latest > own) });
       return d;
     }
     let d;
-    if (own) { d = own < t0 ? t0 : own; cursor = Math.max(cursor, daysFrom(t0, d)); eta.set(t.id, { date: own, kind: "fixed" }); }
-    else { cursor += pts(t) / perDay; d = addDays(t0, Math.max(1, Math.ceil(cursor))); eta.set(t.id, { date: d, kind: "est" }); }
-    if (!finish || d > finish) finish = d;
+    if (own) { d = own < t0 ? t0 : own; if (!isWait(t)) cursor = Math.max(cursor, daysFrom(t0, d)); eta.set(t.id, { date: own, kind: "fixed", wait: isWait(t) }); }
+    else if (isWait(t)) {
+      const end = addDays(start || t0, Math.round(t.wait)); d = end < t0 ? t0 : end;
+      eta.set(t.id, { date: d, kind: "est", wait: true, overdue: end < t0, from: start || t0 });
+    } else {
+      const dur = pts(t) / perDay; cursor += dur;
+      d = addDays(t0, Math.max(1, Math.ceil(cursor)));
+      if (start && start > t0) { const e2 = addDays(start, Math.max(1, Math.ceil(dur))); if (e2 > d) d = e2; }
+      eta.set(t.id, { date: d, kind: "est", after: start && start > t0 ? start : null });
+    }
+    finish = maxD(finish, d);
     return d;
   };
-  projRoots(p).forEach(visit);
+  group(projRoots(p), null);
   return { eta, pace, finish, behind: !!(p.due && finish && finish > p.due), slip: p.due && finish ? daysFrom(p.due, finish) : 0 };
 }
 let ETA = new Map(), EST = new Map();
@@ -637,6 +668,7 @@ function row(t, sub, ctx, flat) {
   const c = el("button", "chk p" + t.priority); c.setAttribute("aria-label", t.done ? "Mark not done" : "Complete"); c.onclick = () => toggle(t);
   const b = el("div", "body"); const tt = el("div", "title", t.title);
   if (ctx === "project" && S.nextId === t.id) tt.append(el("span", "nextpill", "NEXT"));
+  if (ctx === "project" && S.waitIds && S.waitIds.has(t.id)) { const w = el("span", "nextpill", "WAITING"); w.style.background = "#5f7fa6"; w.style.color = "#fff"; tt.append(w); }
   b.append(tt);
   const meta = el("div", "meta"), t0 = todayStr();
   meta.append(el("span", "pts", "⚡" + pts(t)));
@@ -645,6 +677,7 @@ function row(t, sub, ctx, flat) {
     if (t.due) meta.append(el("span", t.due < t0 ? "late" : "", (t.due < t0 ? "Overdue · " : "Due ") + shortDay(t.due)));
     if (ctx === "day" && t.day && t.day < t0) meta.append(el("span", "late", "from " + shortDay(t.day)));
     const e = ETA.get(t.id);
+    if (isWait(t)) meta.append(el("span", "", e && e.overdue ? "⏳ due any day" : `⏳ waiting ~${fmtWait(t.wait)}`));
     if (e && e.kind === "est" && ctx !== "day") meta.append(el("span", "est" + (e.late ? " late" : ""), "≈ " + shortDay(e.date) + (e.late ? " (past deadline)" : "")));
   }
   const ks = inProj ? stepKids(t.id, p).filter((k) => (S.ptab || "plan") !== "plan" || L(k) === "active") : kids(t.id); if (ks.length) meta.append(el("span", "", `${ks.filter((k) => k.done).length}/${ks.length} steps`));
@@ -665,7 +698,7 @@ function row(t, sub, ctx, flat) {
       const q = el("button", "quick", "⏭"); q.title = "Push to next day"; q.setAttribute("aria-label", "Push to next day");
       q.onclick = () => { const nd = addDays(S.day < t0 ? t0 : S.day, 1); schedule(t, nd); toast("Moved to " + dayName(nd)); };
       r.append(q);
-    } else if (L(t) !== "maybe") {
+    } else if (L(t) !== "maybe" && !isWait(t)) {
       const on = t.day === t0, q = el("button", "quick" + (on ? " on" : ""), "☀"); q.setAttribute("aria-label", on ? "Unschedule" : "Do today");
       q.onclick = () => { schedule(t, on ? null : t0); if (!on) toast("Added to Today"); };
       r.append(q);
@@ -705,6 +738,15 @@ function editor(t, sub, ctx) {
     const lw = el("div"); lw.append(el("label", "", "List"), ls); lw.style.flex = "1 1 120px"; r.append(lw);
   }
   w.append(r);
+  if (!t.done && !kids(t.id).length && (inAnyProj || isWait(t))) {
+    w.append(el("label", "", "Waiting on someone else? (approval, mail, processing)"));
+    const wc = el("div", "chips");
+    [[0, "No"], [7, "1 wk"], [14, "2 wk"], [30, "1 mo"], [60, "2 mo"]].forEach(([d, l]) => wc.append(chip(l, (t.wait || 0) === d, () => upd(t.id, { wait: d || null }), "day")));
+    const custom = ![0, 7, 14, 30, 60].includes(t.wait || 0);
+    wc.append(chip(custom ? `${t.wait} days` : "Custom…", custom, () => { const v = prompt("How many days does it usually take?", t.wait || ""); if (v === null) return; const n = Math.round(+v); upd(t.id, { wait: n > 0 ? n : null }); }, "day"));
+    w.append(wc);
+    if (isWait(t)) w.append(el("p", "hint", "Waiting steps use calendar time instead of your pace. The clock starts when the step before it is done, and the steps after it wait for it."));
+  }
   if (inProj && !t.done) {
     const mr = el("div", "chips");
     [["↑", "Move up", () => moveStep(t, -1)], ["↓", "Move down", () => moveStep(t, 1)], ["⇥ Nest", "Nest under the step above", () => indentStep(t)]]
@@ -735,7 +777,7 @@ function renderGame() {
   const gb = el("div", "bar goal"); const gi = el("i"); gi.style.width = Math.min(100, (s.today / goal()) * 100) + "%"; gb.append(gi);
   const xb = el("div", "bar"); const xi = el("i"); xi.style.width = (s.rem / s.need) * 100 + "%"; xb.append(xi);
   mid.append(gt, gb, xb);
-  const side = el("div", "gside"); side.append(el("div", "", "🔥 " + s.streak), el("div", "", "🪙 " + s.coins));
+  const side = el("div", "gside"); side.append(el("div", "", "🔥 " + s.streak), el("div", "", "💎 " + s.coins));
   g.append(lv, mid, side);
 }
 const TITLES = { inbox: "Tasks", projects: "Projects", someday: "Free time", maybe: "Maybe", done: "Done" };
@@ -860,6 +902,7 @@ function renderProjects(box) {
     if (sm.maybe) m.append(el("span", "", `🤔 ${sm.maybe}`));
     c.append(m);
     if (sm.next && !p.done) { const n = el("div", "meta"); n.append(el("span", "ptag", "Next: " + sm.next.title)); c.append(n); }
+    else if (sm.waiting.length && !p.done) { const n = el("div", "meta"); n.append(el("span", "", "⏳ Waiting on " + sm.waiting[0].title)); c.append(n); }
     const e = EST.get(p.id);
     if (e && e.finish && !p.done) { const f = el("div", "meta"); f.append(el("span", "est" + (e.behind ? " late" : ""), fmtFinish(e, p))); c.append(f); }
     c.onclick = () => { S.view = "project"; S.projectId = p.id; S.ptab = "plan"; S.pview = "list"; S.openId = null; render(); scrollTo(0, 0); };
@@ -869,7 +912,7 @@ function renderProjects(box) {
   if (fin.length) { box.append(el("p", "group", `Completed · ${fin.length}`)); fin.forEach((p) => box.append(card(p))); }
 }
 function renderProject(p, card, list) {
-  const sm = projSum(p); S.nextId = sm.next && sm.next.id;
+  const sm = projSum(p); S.nextId = sm.next && sm.next.id; S.waitIds = new Set(sm.waiting.map((t) => t.id));
   const bar = el("div", "pbar"), i = el("i"); i.style.width = sm.pct + "%"; bar.append(i);
   const m = el("div", "meta"); m.append(el("span", "", `${sm.pct}% · ${sm.done}/${sm.total} pts`), el("span", "", `${sm.left} step${sm.left === 1 ? "" : "s"} left`));
   const no = el("textarea"); no.placeholder = "Goal, notes, links…"; no.value = p.notes || ""; no.style.marginTop = "8px"; no.onchange = () => upd(p.id, { notes: no.value });
@@ -898,6 +941,7 @@ function renderProject(p, card, list) {
   const e = EST.get(p.id), view = S.pview || "list";
   const fr = el("div", "meta"); fr.style.marginTop = "6px";
   if (e && e.finish) fr.append(el("span", "est" + (e.behind ? " late" : ""), fmtFinish(e, p)));
+  if (sm.waiting.length) fr.append(el("span", "", "⏳ Waiting on " + sm.waiting.map((t) => t.title).join(", ")));
   if (e) {
     const pc = el("button", "", `⏱ ~${e.pace} pts/wk${p.pace ? "" : " (auto)"}`); pc.style.cssText = "color:var(--mute);font-size:12.5px;text-decoration:underline dotted";
     pc.onclick = () => { const v = prompt("Pace for estimates, in points per week (leave empty for automatic):", p.pace || ""); if (v === null) return; const n = Math.round(+v); upd(p.id, { pace: n > 0 ? n : null }); };
@@ -946,7 +990,8 @@ function renderRoadmap(p, list, e) {
   const leafCount = (t) => { const all = []; const w = (x) => { const k = kids(x.id).filter((y) => L(y) === "active"); if (!k.length) all.push(x); else k.forEach(w); }; w(t); return all; };
   const node = (t, cls) => {
     const d = dOf(t), info = eta.get(t.id) || {}, li = el("li", "rm-node " + cls);
-    const dot = el("span", "rm-dot", t.done ? "✓" : ""); li.append(dot);
+    const waitingNode = !t.done && isWait(t);
+    const dot = el("span", "rm-dot", t.done ? "✓" : waitingNode ? "⏳" : ""); if (waitingNode) dot.style.cssText = "border-color:#5f7fa6;background:#1b2433;font-size:10px"; li.append(dot);
     const head = el("button", "rm-head");
     head.append(el("span", "t", t.title));
     const ds = el("span", "rm-date" + (info.kind === "est" ? " est" : "") + (info.late ? " late" : ""), d ? (info.kind === "est" ? "≈ " : info.kind === "done" ? "✓ " : "") + shortDay(d) : "");
@@ -954,8 +999,9 @@ function renderRoadmap(p, list, e) {
     const lv = leafCount(t), dn = lv.filter((x) => x.done).length, ks = stepKids(t.id, p).filter((k) => L(k) === "active");
     const sub = el("div", "rm-sub");
     if (cls.includes("next")) sub.append(el("span", "nextpill", "NEXT"));
+    if (waitingNode) sub.append(el("span", "", info.overdue ? "⏳ due any day" : `⏳ ~${fmtWait(t.wait)} wait, from ${shortDay(info.from || todayStr())}`));
     if (ks.length) { const mini = el("span", "rm-mini"), i = el("i"); i.style.width = (lv.length ? (dn / lv.length) * 100 : 0) + "%"; mini.append(i); sub.append(mini, el("span", "", `${dn}/${lv.length} steps`)); }
-    const left = lv.filter((x) => !x.done).reduce((s, x) => s + pts(x), 0); if (left) sub.append(el("span", "pts", "⚡" + left + " left"));
+    const left = lv.filter((x) => !x.done && !isWait(x)).reduce((s, x) => s + pts(x), 0); if (left) sub.append(el("span", "pts", "⚡" + left + " left"));
     if (ks.length) sub.append(el("span", "", S.rmOpen.has(t.id) ? "▾ hide" : "▸ show steps"));
     li.append(sub);
     head.onclick = () => { if (ks.length) { S.rmOpen.has(t.id) ? S.rmOpen.delete(t.id) : S.rmOpen.add(t.id); render(); } else openStep(t); };
@@ -965,7 +1011,7 @@ function renderRoadmap(p, list, e) {
       const addKids = (list, depth) => list.forEach((k) => {
         const ki = eta.get(k.id) || {}, row = el("li", k.done ? "d" : "");
         row.style.paddingLeft = depth * 14 + "px";
-        row.append(el("span", "", k.done ? "✓" : sm.next && sm.next.id === k.id ? "▶" : "•"), el("span", "t", k.title),
+        row.append(el("span", "", k.done ? "✓" : sm.next && sm.next.id === k.id ? "▶" : isWait(k) ? "⏳" : "•"), el("span", "t", k.title),
           el("span", "rm-date" + (ki.kind === "est" ? " est" : "") + (ki.late ? " late" : ""), ki.date ? (ki.kind === "est" ? "≈ " : "") + shortDay(ki.date) : ""));
         row.onclick = () => openStep(k); kl.append(row);
         addKids(stepKids(k.id, p).filter((x) => L(x) === "active"), depth + 1);
@@ -1015,15 +1061,15 @@ const SUGGEST = [["Fancy coffee", 15], ["Episode of a show", 10], ["Takeout nigh
 function renderShop() {
   const s = stats();
   const st = $("#shopStats"); st.innerHTML = "";
-  [["Coins", "🪙 " + s.coins], ["Level", s.level], ["Total XP", s.xp]].forEach(([l, n]) => { const d = el("div"); d.append(el("b", "", n), el("span", "", l)); st.append(d); });
+  [["Diamonds", "💎 " + s.coins], ["Level", s.level], ["Total XP", s.xp]].forEach(([l, n]) => { const d = el("div"); d.append(el("b", "", n), el("span", "", l)); st.append(d); });
   const box = $("#rewards"); box.innerHTML = "";
   const rewards = recs("reward").sort((a, b) => a.cost - b.cost);
   if (!rewards.length) box.append(el("p", "hint", "No rewards yet. Add your own, or tap a suggestion."));
   rewards.forEach((r) => {
     const row = el("div", "reward"), b = el("div", "body");
-    b.append(el("div", "", r.title), el("b", "", "🪙 " + r.cost));
+    b.append(el("div", "", r.title), el("b", "", "💎 " + r.cost));
     const buy = el("button", "btn sm ai", "Redeem"); buy.disabled = s.coins < r.cost;
-    buy.onclick = () => { if (!confirm(`Spend ${r.cost} coins on “${r.title}”?`)) return; add([mk({ kind: "redeem", title: r.title, cost: r.cost, at: Date.now() })]); renderShop(); toast(`Enjoy: ${r.title} 🎁`, true); };
+    buy.onclick = () => { if (!confirm(`Spend ${r.cost} 💎 on “${r.title}”?`)) return; add([mk({ kind: "redeem", title: r.title, cost: r.cost, at: Date.now() })]); renderShop(); toast(`Enjoy: ${r.title} 🎁`, true); };
     const x = el("button", "btn sm", "✕"); x.style.color = "var(--mute)"; x.onclick = () => { upd(r.id, { deleted: true }); renderShop(); };
     row.append(b, buy, x); box.append(row);
   });
