@@ -51,7 +51,7 @@ function newTask(p) {
   const now = Date.now();
   return {
     id: crypto.randomUUID(), title: "", notes: "", done: false, priority: 2, due: null,
-    parentId: null, list: "active", today: false, order: now, createdAt: now, updatedAt: now, ...p,
+    parentId: null, list: "active", day: null, points: 1, order: now, createdAt: now, updatedAt: now, ...p,
   };
 }
 
@@ -112,9 +112,10 @@ async function aiDump(env, body) {
                 priority: { type: "integer", enum: [1, 2, 3] },
                 due: { type: "string", description: "YYYY-MM-DD" },
                 subtasks: { type: "array", items: { type: "string" } },
+                points: { type: "integer", enum: [1, 2, 3, 5], description: "Effort: 1 quick (<15 min), 2 ~30 min, 3 ~1 hr, 5 half day+" },
                 list: { type: "string", enum: ["active", "someday", "maybe"] },
               },
-              required: ["title", "priority", "list"],
+              required: ["title", "priority", "list", "points"],
             },
           },
         },
@@ -202,23 +203,63 @@ async function aiThink(env, body) {
 const MCP_INSTRUCTIONS = [
   "Tasker is the user's personal task list (a busy family medicine resident). Call list_tasks before editing so you have ids.",
   "Lists: active = real to-dos; someday = 'Free time', low-stakes take-it-or-leave-it things; maybe = ideas they're unsure they want to do.",
-  "Brain dump: turn their messy text into clean tasks (verb-first titles under 70 chars, priority 1 high / 2 normal / 3 low, due dates as YYYY-MM-DD resolved from today), sort each into a list by how they describe it, skip duplicates of existing tasks, and add them with add_tasks. Add subtasks with parent_id only when a task clearly has several steps.",
-  "Break down: add 3-7 small ordered steps with add_tasks using parent_id.",
-  "Plan my day: list open and someday tasks, pick a realistic list (at most 7, must-dos first, free-time items only if they have spare time), call set_today, then explain the plan in 1-2 sentences.",
+  "Dates: 'day' is when the user plans to do a task (schedules it on that day's view); 'due' is a deadline. Both are YYYY-MM-DD resolved from today's date. Undated tasks have neither.",
+  "Points are the task's effort cost and earn XP when done: 1 = quick (<15 min), 2 = ~30 min, 3 = ~1 hour, 5 = half a day or more. Always set points when adding tasks.",
+  "Brain dump: turn their messy text into clean tasks (verb-first titles under 70 chars, priority 1 high / 2 normal / 3 low), sort each into a list by how they describe it, skip duplicates, and add them with add_tasks. Use 'day' only when they say when they'll do it. Add subtasks with parent_id only when a task clearly has several steps.",
+  "Break down: add 3-7 small ordered steps with add_tasks using parent_id, each with points.",
+  "Plan a day: list open and someday tasks, pick a realistic list (at most 7, must-dos first, free-time items only if they have spare time), call plan_day (pass date for days other than today), then explain the plan in 1-2 sentences.",
   "Think it through (maybe items): write a short brief — why, why not, effort, smallest first step, one deciding question — and save it with update_task notes (append; keep existing notes).",
+  "get_stats shows level, XP, streak and coins if they ask how they're doing.",
   "Keep replies short and confirm what changed.",
 ].join(" ");
 const PRI = { 1: "high", 2: "normal", 3: "low" };
+const POINTS = [1, 2, 3, 5];
 const L = (t) => t.list || "active";
+const isTask = (t) => t && !t.deleted && !t.kind;
+const okDate = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
+function localDate(env, ts = Date.now()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: env.TZ || "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ts));
+}
+function prevDay(s) {
+  const d = new Date(s + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10);
+}
+function onDay(t, date, today) {
+  if (t.done || L(t) !== "active") return false;
+  const day = t.day || (t.today ? today : null);
+  if (date === today) return (day && day <= today) || (!day && t.due && t.due <= today);
+  return day === date || (!day && t.due === date);
+}
+
+// Game: XP = points of completed tasks; coins = XP minus rewards redeemed.
+function gameStats(records, today, dateOf) {
+  const done = records.filter((t) => isTask(t) && t.done);
+  const xp = done.reduce((s, t) => s + (t.points || 1), 0);
+  const spent = records.filter((r) => r && !r.deleted && r.kind === "redeem").reduce((s, r) => s + (r.cost || 0), 0);
+  let level = 1, rem = xp;
+  while (rem >= 20 * level) { rem -= 20 * level; level++; }
+  const days = new Set(done.filter((t) => t.doneAt).map((t) => dateOf(t.doneAt)));
+  let streak = 0, d = days.has(today) ? today : prevDay(today);
+  while (days.has(d)) { streak++; d = prevDay(d); }
+  const todayPts = done.filter((t) => t.doneAt && dateOf(t.doneAt) === today).reduce((s, t) => s + (t.points || 1), 0);
+  return { xp, level, levelProgress: rem, levelNeeds: 20 * level, coins: xp - spent, streak, todayPts };
+}
+
+const LIST_ENUM = { type: "string", enum: ["active", "someday", "maybe"] };
 const MCP_TOOLS = [
   {
     name: "list_tasks",
-    description: "List the user's tasks with ids. filter: open (default; active to-dos), today, someday (free-time, take-it-or-leave-it), maybe (undecided ideas), done (history), or all.",
-    inputSchema: { type: "object", properties: { filter: { type: "string", enum: ["open", "today", "someday", "maybe", "done", "all"] } } },
+    description: "List tasks with ids. filter: open (default; active to-dos), today (scheduled/due today or overdue), undated (no day or due), someday (free-time), maybe (undecided ideas), done (history), all. Or pass date (YYYY-MM-DD) to see a specific day's plan.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        filter: { type: "string", enum: ["open", "today", "undated", "someday", "maybe", "done", "all"] },
+        date: { type: "string", description: "YYYY-MM-DD" },
+      },
+    },
   },
   {
     name: "add_tasks",
-    description: "Add one or more tasks. list: active (default), someday (free-time, low stakes), maybe (undecided idea). priority 1=high 2=normal 3=low; due is YYYY-MM-DD; parent_id makes it a subtask; today=true puts it on today's list.",
+    description: "Add one or more tasks. list: active (default), someday, maybe. priority 1=high 2=normal 3=low. points = effort cost 1/2/3/5. day = date they'll do it; due = deadline (YYYY-MM-DD). today=true schedules it for today. parent_id makes it a subtask.",
     inputSchema: {
       type: "object",
       properties: {
@@ -228,9 +269,9 @@ const MCP_TOOLS = [
             type: "object",
             properties: {
               title: { type: "string" }, notes: { type: "string" },
-              priority: { type: "integer", enum: [1, 2, 3] }, due: { type: "string" },
-              parent_id: { type: "string" }, today: { type: "boolean" },
-              list: { type: "string", enum: ["active", "someday", "maybe"] },
+              priority: { type: "integer", enum: [1, 2, 3] }, points: { type: "integer", enum: POINTS },
+              day: { type: "string" }, due: { type: "string" }, today: { type: "boolean" },
+              parent_id: { type: "string" }, list: LIST_ENUM,
             },
             required: ["title"],
           },
@@ -241,52 +282,67 @@ const MCP_TOOLS = [
   },
   {
     name: "update_task",
-    description: "Edit a task by id. Set done=true to complete it; due=\"\" clears the due date; list moves it between active, someday and maybe.",
+    description: "Edit a task by id. done=true completes it (earns its points). day/due as YYYY-MM-DD, or \"\" to clear. today=true schedules it today, false unschedules. list moves it between active, someday and maybe.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string" }, title: { type: "string" }, notes: { type: "string" },
-        priority: { type: "integer", enum: [1, 2, 3] }, due: { type: "string" },
-        today: { type: "boolean" }, done: { type: "boolean" },
-        list: { type: "string", enum: ["active", "someday", "maybe"] },
+        priority: { type: "integer", enum: [1, 2, 3] }, points: { type: "integer", enum: POINTS },
+        day: { type: "string" }, due: { type: "string" }, today: { type: "boolean" },
+        done: { type: "boolean" }, list: LIST_ENUM,
       },
       required: ["id"],
     },
   },
   {
-    name: "set_today",
-    description: "Replace today's plan: the given task ids become today's list in this order (must-dos first); every other active task is taken off today. Free-time tasks included here move to active.",
-    inputSchema: { type: "object", properties: { ids: { type: "array", items: { type: "string" } } }, required: ["ids"] },
+    name: "plan_day",
+    description: "Set a day's plan: the given task ids are scheduled for that date in this order (must-dos first); other active tasks scheduled for that date are unscheduled. date defaults to today. Free-time tasks included move to active.",
+    inputSchema: {
+      type: "object",
+      properties: { ids: { type: "array", items: { type: "string" } }, date: { type: "string", description: "YYYY-MM-DD" } },
+      required: ["ids"],
+    },
   },
   {
     name: "delete_task",
     description: "Delete a task (and its subtasks) by id.",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
+  {
+    name: "get_stats",
+    description: "The user's game stats: level, XP, streak, coins, points earned today.",
+    inputSchema: { type: "object", properties: {} },
+  },
 ];
 
-function fmtTasks(tasks, filter = "open") {
-  const live = tasks.filter((t) => !t.deleted);
-  const pick = {
-    open: (t) => !t.done && L(t) === "active",
-    today: (t) => !t.done && L(t) === "active" && t.today,
-    someday: (t) => !t.done && L(t) === "someday",
-    maybe: (t) => !t.done && L(t) === "maybe",
-    done: (t) => t.done,
-    all: () => true,
-  }[filter] || ((t) => !t.done);
+function fmtTasks(env, tasks, filter = "open", date) {
+  const today = localDate(env);
+  const live = tasks.filter(isTask);
+  const pick = okDate(date)
+    ? (t) => onDay(t, date, today)
+    : ({
+        open: (t) => !t.done && L(t) === "active",
+        today: (t) => onDay(t, today, today),
+        undated: (t) => !t.done && L(t) === "active" && !t.day && !t.today && !t.due,
+        someday: (t) => !t.done && L(t) === "someday",
+        maybe: (t) => !t.done && L(t) === "maybe",
+        done: (t) => t.done,
+        all: () => true,
+      }[filter] || ((t) => !t.done && L(t) === "active"));
   const rows = live.filter(pick).sort((a, b) => (a.order || 0) - (b.order || 0));
-  if (!rows.length) return `No ${filter} tasks.`;
-  return rows
+  if (!rows.length) return `No tasks for ${okDate(date) ? date : filter}. (Today is ${today}.)`;
+  return `Today is ${today}.\n` + rows
     .map((t) =>
       [
         `${t.done ? "[x]" : "[ ]"} ${t.title}`,
         `id=${t.id}`,
         `priority=${PRI[t.priority] || "normal"}`,
-        t.due && `due=${t.due}`,
+        `points=${t.points || 1}`,
         L(t) !== "active" && `list=${L(t)}`,
-        t.today && "today",
+        (t.day || t.today) && `day=${t.day || today}`,
+        t.due && `due=${t.due}`,
         t.parentId && `subtask_of=${t.parentId}`,
+        t.done && t.doneAt && `done_on=${localDate(env, t.doneAt)}`,
         t.notes && `notes="${t.notes.slice(0, 200)}"`,
       ].filter(Boolean).join(" | ")
     )
@@ -294,7 +350,12 @@ function fmtTasks(tasks, filter = "open") {
 }
 
 async function callTool(env, name, a = {}) {
-  if (name === "list_tasks") return fmtTasks((await load(env)).tasks, a.filter);
+  const today = localDate(env);
+  if (name === "list_tasks") return fmtTasks(env, (await load(env)).tasks, a.filter, a.date);
+  if (name === "get_stats") {
+    const s = gameStats((await load(env)).tasks, today, (ts) => localDate(env, ts));
+    return `Level ${s.level} (${s.levelProgress}/${s.levelNeeds} XP to next) | total XP ${s.xp} | coins ${s.coins} | streak ${s.streak} day(s) | ${s.todayPts} points today`;
+  }
   if (name === "add_tasks") {
     const items = Array.isArray(a.tasks) ? a.tasks : [];
     if (!items.length) throw new Error("tasks is empty");
@@ -303,36 +364,50 @@ async function callTool(env, name, a = {}) {
         newTask({
           title: String(x.title || "").slice(0, 300), notes: String(x.notes || ""),
           priority: [1, 2, 3].includes(x.priority) ? x.priority : 2,
-          due: x.due || null, parentId: x.parent_id || null, today: !!x.today,
-          list: ["active", "someday", "maybe"].includes(x.list) ? x.list : "active", order: Date.now() + i,
+          points: POINTS.includes(x.points) ? x.points : 1,
+          due: okDate(x.due) ? x.due : null,
+          day: okDate(x.day) ? x.day : x.today ? today : null,
+          parentId: x.parent_id || null,
+          list: ["active", "someday", "maybe"].includes(x.list) ? x.list : "active",
+          order: Date.now() + i,
         })
       );
+      for (const t of added) if (t.day) t.list = "active";
       tasks.push(...added);
-      return "Added:\n" + added.map((t) => `${t.title} (id=${t.id})`).join("\n");
+      return "Added:\n" + added.map((t) => `${t.title} (id=${t.id}, ${t.points} pt${t.points > 1 ? "s" : ""}${t.day ? ", day " + t.day : ""})`).join("\n");
     });
   }
   if (name === "update_task") {
     return mutate(env, (tasks) => {
-      const t = tasks.find((x) => x.id === a.id && !x.deleted);
+      const t = tasks.find((x) => x.id === a.id && isTask(x));
       if (!t) throw new Error(`No task with id ${a.id}`);
-      for (const k of ["title", "notes", "priority", "today", "list"]) if (a[k] !== undefined) t[k] = a[k];
-      if (a.due !== undefined) t.due = a.due || null;
+      for (const k of ["title", "notes", "priority", "list"]) if (a[k] !== undefined) t[k] = a[k];
+      if (POINTS.includes(a.points)) t.points = a.points;
+      if (a.due !== undefined) t.due = okDate(a.due) ? a.due : null;
+      if (a.today !== undefined) t.day = a.today ? today : null;
+      if (a.day !== undefined) t.day = okDate(a.day) ? a.day : null;
+      if (a.today !== undefined || a.day !== undefined) t.today = false;
+      if (t.day) t.list = "active";
       if (a.done !== undefined) { t.done = !!a.done; t.doneAt = a.done ? Date.now() : null; }
       t.updatedAt = Date.now();
-      return `Updated: ${t.title}${t.done ? " (done)" : ""}`;
+      return `Updated: ${t.title}${t.done ? ` (done, +${t.points || 1} XP)` : ""}`;
     });
   }
-  if (name === "set_today") {
+  if (name === "plan_day") {
     const ids = Array.isArray(a.ids) ? a.ids : [];
+    const date = okDate(a.date) ? a.date : today;
     return mutate(env, (tasks) => {
       const now = Date.now(), pos = new Map(ids.map((id, i) => [id, i])), picked = [];
       for (const t of tasks) {
-        if (t.deleted || t.done) continue;
-        if (pos.has(t.id)) { Object.assign(t, { today: true, list: "active", order: now + pos.get(t.id), updatedAt: now }); picked.push(t); }
-        else if (t.today) Object.assign(t, { today: false, updatedAt: now });
+        if (!isTask(t) || t.done) continue;
+        if (pos.has(t.id)) { Object.assign(t, { day: date, today: false, list: "active", order: now + pos.get(t.id), updatedAt: now }); picked.push(t); }
+        else if (L(t) === "active" && (t.day || t.today)) {
+          const day = t.day || today;
+          if (day === date || (date === today && day < today)) Object.assign(t, { day: null, today: false, updatedAt: now });
+        }
       }
       if (!picked.length) throw new Error("None of those ids matched open tasks. Call list_tasks first.");
-      return "Today's plan:\n" + picked.sort((x, y) => x.order - y.order).map((t, i) => `${i + 1}. ${t.title}`).join("\n");
+      return `Plan for ${date}:\n` + picked.sort((x, y) => x.order - y.order).map((t, i) => `${i + 1}. ${t.title} (${t.points || 1} pts)`).join("\n");
     });
   }
   if (name === "delete_task") {

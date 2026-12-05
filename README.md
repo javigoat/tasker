@@ -6,6 +6,9 @@ A phone-first task app that Claude can run for you:
 - **Plan my day**: Claude picks today's list, must-dos first
 - **Free time list**: take-it-or-leave-it stuff (sell the spare fridge). Hidden from Today; ▶ Do today pulls one in
 - **Maybe list**: ideas you're unsure about. Ask Claude to think one through and it writes a quick why / why not / effort / first step into the notes; then Commit or Drop it
+- **Days**: flip between days with ‹ › (or swipe), schedule any task with “Do on”, ⏭ pushes a task to the next day; unfinished tasks roll over to today
+- **Undated tasks**: the Tasks tab groups everything into Overdue, Today, Upcoming and No date
+- **Game**: every task has an effort cost (⚡1 quick, 2 ~30m, 3 ~1h, 5 big). Finishing earns XP and coins, levels you up, and builds a daily streak. Set a daily points goal and spend coins on rewards you define (tap the level card)
 - **Done history**: completed tasks grouped by day, with today / 7-day / all-time counts
 - **Claude manages your list**: connect it to Claude (chat or Claude Code) and say "add X", "what's on today?", "mark the CV done"
 

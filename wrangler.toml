@@ -10,3 +10,4 @@ id = "a5ee016e926546b98e8d668f5045a336"
 
 [vars]
 MODEL = "claude-haiku-5-5"
+TZ = "America/Chicago"

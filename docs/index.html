@@ -11,25 +11,27 @@
 <link rel="apple-touch-icon" href="icon.svg">
 <title>Tasker</title>
 <style>
-:root{--bg:#0f1115;--card:#181b22;--line:#262a33;--text:#e8eaf0;--mute:#8b91a1;--acc:#d9a45b;--hi:#e5675c;--lo:#5f7fa6;--ok:#5fb37c}
+:root{--bg:#0f1115;--card:#181b22;--line:#262a33;--text:#e8eaf0;--mute:#8b91a1;--acc:#d9a45b;--hi:#e5675c;--lo:#5f7fa6;--ok:#5fb37c;--xp:#8a7cf0}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 body{padding:env(safe-area-inset-top) 0 calc(80px + env(safe-area-inset-bottom))}
 main{max-width:640px;margin:0 auto;padding:12px 14px}
-header{display:flex;align-items:center;justify-content:space-between;margin:6px 0 12px}
+header{display:flex;align-items:center;justify-content:space-between;margin:6px 0 10px;gap:6px}
 h1{font-size:22px;margin:0;letter-spacing:.2px}
 h1 small{display:block;font-size:13px;font-weight:400;color:var(--mute)}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
-.icon{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;color:var(--mute)}
+.icon{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;color:var(--mute);font-size:18px}
 .icon:active{background:var(--card)}
+.daynav{display:flex;align-items:center;gap:2px}
+.jump{font-size:13px;color:var(--acc);font-weight:600;padding:4px 8px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
 textarea,input,select{width:100%;font:inherit;color:var(--text);background:#11141a;border:1px solid var(--line);border-radius:10px;padding:10px}
-textarea{resize:vertical;min-height:70px}
+textarea{resize:vertical;min-height:64px}
 textarea:focus,input:focus{outline:none;border-color:var(--acc)}
 .row{display:flex;gap:8px;margin-top:8px}
 .btn{flex:1;padding:10px 12px;border-radius:10px;background:#232733;font-weight:600}
 .btn.ai{background:var(--acc);color:#1a1408}
-.btn:disabled{opacity:.5}
+.btn:disabled{opacity:.45}
 .btn.sm{flex:0 0 auto;padding:6px 10px;font-size:14px;font-weight:500}
 .banner{border-left:3px solid var(--acc);padding:10px 12px;background:#1d1a14;border-radius:8px;margin-bottom:12px;font-size:15px;display:flex;gap:8px;align-items:flex-start}
 .banner p{margin:0;flex:1}
@@ -47,29 +49,50 @@ textarea:focus,input:focus{outline:none;border-color:var(--acc)}
 .done .title{color:var(--mute);text-decoration:line-through}
 .meta{font-size:12.5px;color:var(--mute);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap}
 .meta .late{color:var(--hi)}
-.star{flex:0 0 auto;color:var(--line);font-size:19px;line-height:1;padding:0 2px}
-.star.on{color:var(--acc)}
+.pts{color:var(--xp);font-weight:600}
+.quick{flex:0 0 auto;color:var(--mute);font-size:17px;line-height:1;padding:2px 4px}
+.quick.on{color:var(--acc)}
 .subs{list-style:none;margin:0 0 6px 32px;padding:0}
 .subs .trow{padding:6px 2px}
 .subs .chk{flex-basis:18px;width:18px;height:18px}
 .edit{padding:0 2px 12px 32px;display:grid;gap:8px}
 .edit .row{margin:0;flex-wrap:wrap}
 .edit .row>*{flex:1 1 120px}
-.day{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.6px;padding:14px 2px 4px;border-bottom:1px solid var(--line)}
-.day:first-child{padding-top:2px}
+.edit label{margin:0 0 -4px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{padding:6px 10px;border-radius:999px;background:#232733;font-size:13.5px}
+.chip.on{background:var(--xp);color:#fff}
+.chip.day.on{background:var(--acc);color:#1a1408}
+.empty{color:var(--mute);text-align:center;padding:22px 8px}
+.group{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.6px;padding:14px 2px 4px;border-bottom:1px solid var(--line)}
+.group:first-child{padding-top:2px}
+.group.late{color:var(--hi)}
 .intro{font-size:14px;color:var(--mute);margin:-4px 2px 12px}
+.game{display:flex;align-items:center;gap:10px;background:linear-gradient(135deg,#1c1a2b,#181b22);border:1px solid #2c2846;border-radius:14px;padding:10px 12px;margin-bottom:12px;width:100%;text-align:left}
+.lvl{flex:0 0 auto;width:42px;height:42px;border-radius:12px;background:var(--xp);color:#fff;display:grid;place-items:center;font-weight:800;font-size:17px;line-height:1}
+.lvl small{display:block;font-size:9px;font-weight:600;opacity:.85;text-align:center}
+.gmid{flex:1;min-width:0}
+.bar{height:8px;border-radius:4px;background:#2a2740;overflow:hidden;margin:5px 0 3px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--xp),#b39cff);border-radius:4px;transition:width .4s}
+.bar.goal i{background:linear-gradient(90deg,var(--acc),#f0c27b)}
+.gtxt{font-size:12px;color:var(--mute);display:flex;justify-content:space-between}
+.gside{flex:0 0 auto;text-align:right;font-size:14px;font-weight:700;line-height:1.5}
 .stats{display:flex;gap:10px;margin-bottom:12px}.stats div{flex:1;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}.stats b{display:block;font-size:22px}.stats span{font-size:12px;color:var(--mute)}
-.empty{color:var(--mute);text-align:center;padding:24px 8px}
 nav{position:fixed;left:0;right:0;bottom:0;background:rgba(15,17,21,.94);backdrop-filter:blur(10px);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
 nav button{flex:1 1 0;max-width:130px;padding:11px 0 13px;color:var(--mute);font-size:13px;font-weight:600;white-space:nowrap}
 nav button.on{color:var(--acc)}
 nav b{display:inline-block;min-width:16px;padding:0 4px;margin-left:3px;border-radius:9px;background:var(--line);font-size:11.5px;color:var(--text)}
-dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:16px;width:min(92vw,460px);padding:18px}
+dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:16px;width:min(92vw,460px);max-height:86vh;padding:18px}
 dialog::backdrop{background:rgba(0,0,0,.6)}
-dialog h2{margin:0 0 12px;font-size:18px}
+dialog h2{margin:0 0 12px;font-size:18px;display:flex;justify-content:space-between;align-items:center}
 label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
 .hint{font-size:12.5px;color:var(--mute);margin-top:6px}
 .sync{font-size:12px;color:var(--mute)}
+.reward{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.reward .body b{color:var(--acc);font-size:13px}
+.toast{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translate(-50%,20px);background:var(--xp);color:#fff;font-weight:700;padding:9px 16px;border-radius:999px;opacity:0;transition:.25s;pointer-events:none;z-index:9;white-space:nowrap}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.big{background:var(--acc);color:#1a1408;font-size:17px}
 .spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s .7s linear infinite;vertical-align:-2px}
 @keyframes s{to{transform:rotate(360deg)}}
 </style>
@@ -77,8 +100,13 @@ label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
 <body>
 <main>
   <header>
-    <h1 id="hdr">Today<small id="sub"></small></h1>
-    <div style="display:flex;align-items:center;gap:4px">
+    <div class="daynav" id="daynav">
+      <button class="icon" id="prevDay" aria-label="Previous day">‹</button>
+      <h1 id="hdr"><span id="ttl">Today</span><small id="sub"></small></h1>
+      <button class="icon" id="nextDay" aria-label="Next day">›</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:2px">
+      <button class="jump" id="jump">Today</button>
       <span class="sync" id="sync"></span>
       <button class="icon" id="gear" aria-label="Settings">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
@@ -86,87 +114,117 @@ label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
     </div>
   </header>
 
+  <button class="game" id="game" aria-label="Rewards and stats"></button>
   <p class="intro" id="intro"></p>
   <div id="msg"></div>
   <div class="stats" id="stats"></div>
 
   <section class="card" id="dumpCard">
-    <textarea id="dump" placeholder="Brain dump — everything on your mind. One task per line, or just ramble."></textarea>
+    <textarea id="dump"></textarea>
     <div class="row">
       <button class="btn" id="addPlain">Add lines</button>
       <button class="btn ai" id="addAi">✨ Organize with Claude</button>
     </div>
-    <p class="hint" id="aiHint">Want Claude to sort a messy dump? In the Claude app, say: “Add to Tasker: …” — it files everything into Tasks, Free time and Maybe.</p>
+    <p class="hint" id="aiHint">Messy list? In the Claude app say “Add to Tasker: …” and it sorts, dates and sets points for everything.</p>
   </section>
 
-  <section class="card" id="planHint"><p class="hint" style="margin:0">To plan your day, ask Claude: “Plan my day in Tasker — I’m post-call, 2 free hours.” Today updates here automatically.</p></section>
+  <section class="card" id="planHint"><p class="hint" style="margin:0" id="planHintTxt"></p></section>
 
   <section class="card" id="planCard">
-    <input id="ctx" placeholder="Optional: how's today? (e.g. post-call, 2 free hours)">
-    <div class="row"><button class="btn ai" id="plan">✨ Plan my day</button></div>
+    <input id="ctx" placeholder="Optional: how's the day? (e.g. post-call, 2 free hours)">
+    <div class="row"><button class="btn ai" id="plan">✨ Plan this day</button></div>
   </section>
 
   <section class="card"><ul class="list" id="list"></ul></section>
 </main>
 
 <nav>
-  <button data-v="today" class="on">Today<b id="cToday">0</b></button>
+  <button data-v="day" class="on">Day<b id="cToday">0</b></button>
   <button data-v="inbox">Tasks<b id="cInbox">0</b></button>
   <button data-v="someday">Free time<b id="cSomeday">0</b></button>
   <button data-v="maybe">Maybe<b id="cMaybe">0</b></button>
   <button data-v="done">Done</button>
 </nav>
 
+<div class="toast" id="toast"></div>
+
+<dialog id="shop">
+  <h2>Rewards <button class="btn sm" id="shopClose">Close</button></h2>
+  <div id="shopStats" class="stats"></div>
+  <p class="hint" style="margin-top:-4px">Finishing a task earns its points as XP and coins. Spend coins on treats you set yourself.</p>
+  <div id="rewards"></div>
+  <div class="row"><input id="rTitle" placeholder="New reward (e.g. fancy coffee)"><input id="rCost" type="number" inputmode="numeric" min="1" placeholder="Coins" style="flex:0 0 90px"><button class="btn sm" id="rAdd">Add</button></div>
+  <div id="suggest" class="chips" style="margin-top:10px"></div>
+  <label>Recently redeemed</label>
+  <div id="redeemed" class="hint"></div>
+  <label for="goal">Daily points goal</label>
+  <input id="goal" type="number" inputmode="numeric" min="1" style="width:110px">
+</dialog>
+
 <dialog id="settings">
   <h2>Settings</h2>
   <label for="sUrl">Worker URL</label>
-  <input id="sUrl" placeholder="https://tasker.yourname.workers.dev" autocomplete="off">
+  <input id="sUrl" placeholder="https://tasker.yourname.workers.dev" autocomplete="off" autocapitalize="off">
   <label for="sTok">App token</label>
-  <input id="sTok" type="password" autocomplete="off">
-  <p class="hint">Both come from your Cloudflare Worker setup. Without them, tasks stay on this device and the ✨ buttons are off.</p>
+  <input id="sTok" type="password" autocomplete="off" autocapitalize="off">
+  <p class="hint">Both come from your Cloudflare Worker setup. Without them, tasks stay on this device.</p>
   <div class="row"><button class="btn" id="sTest">Test connection</button><button class="btn ai" id="sSave">Save</button></div>
   <div class="row"><button class="btn sm" id="sExport">Export JSON</button><button class="btn sm" id="sClear">Clear completed</button><span style="flex:1"></span><button class="btn sm" id="sClose">Close</button></div>
   <p class="hint" id="sOut"></p>
 </dialog>
 
 <script>
-const LS = "tasker.tasks.v1", CFG = "tasker.cfg.v1";
+const LS = "tasker.tasks.v1", CFG = "tasker.cfg.v1", GOAL = "tasker.goal";
 const $ = (s) => document.querySelector(s);
-const S = { tasks: load(), view: "today", openId: null, busy: null, ai: localStorage.getItem("tasker.ai") === "1" };
+const iso = (d = new Date()) => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const todayStr = () => iso();
+const addDays = (s, n) => { const d = new Date(s + "T12:00"); d.setDate(d.getDate() + n); return iso(d); };
+const dateOf = (ts) => iso(new Date(ts));
+const S = { tasks: loadLocal(), view: "day", day: todayStr(), openId: null, busy: null, ai: localStorage.getItem("tasker.ai") === "1" };
+const POINTS = [1, 2, 3, 5], PTS_LABEL = { 1: "1 · quick", 2: "2 · ~30m", 3: "3 · ~1h", 5: "5 · big" };
+const LISTS = { active: "Tasks", someday: "Free time", maybe: "Maybe" };
 
-function load() { try { return JSON.parse(localStorage.getItem(LS)) || []; } catch { return []; } }
+function loadLocal() { try { return JSON.parse(localStorage.getItem(LS)) || []; } catch { return []; } }
+function cfg() { try { return JSON.parse(localStorage.getItem(CFG)) || {}; } catch { return {}; } }
 function cleanUrl(u) {
   u = (u || "").trim().replace(/\s+/g, "");
   if (!u) return "";
   if (!/^https?:\/\//i.test(u)) u = "https://" + u;
   try { return new URL(u).origin; } catch { return u; }
 }
-function cfg() { try { return JSON.parse(localStorage.getItem(CFG)) || {}; } catch { return {}; } }
-const todayStr = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
-const live = () => S.tasks.filter((t) => !t.deleted);
 const L = (t) => t.list || "active";
-const LISTS = { active: "Tasks", someday: "Free time", maybe: "Maybe" };
-const viewList = () => (S.view === "someday" || S.view === "maybe" ? S.view : "active");
+const isTask = (t) => !t.deleted && !t.kind;
+const tasks = () => S.tasks.filter(isTask);
+const recs = (kind) => S.tasks.filter((r) => !r.deleted && r.kind === kind);
 const byId = (id) => S.tasks.find((t) => t.id === id);
-const kids = (id) => live().filter((t) => t.parentId === id).sort((a, b) => a.order - b.order);
+const kids = (id) => tasks().filter((t) => t.parentId === id).sort((a, b) => a.order - b.order);
+const pts = (t) => t.points || 1;
+const goal = () => Math.max(1, +localStorage.getItem(GOAL) || 8);
 
 function mk(p) {
   const n = Date.now();
-  return { id: crypto.randomUUID(), title: "", notes: "", done: false, priority: 2, due: null, parentId: null, list: "active", today: false, order: n, createdAt: n, updatedAt: n, ...p };
+  return { id: crypto.randomUUID(), title: "", notes: "", done: false, priority: 2, points: 1, due: null, day: null, parentId: null, list: "active", order: n, createdAt: n, updatedAt: n, ...p };
 }
 function merge(a, b) {
   const m = new Map();
   for (const t of [...a, ...b]) { const c = m.get(t.id); if (!c || (t.updatedAt || 0) > (c.updatedAt || 0)) m.set(t.id, t); }
   return [...m.values()];
 }
+// Older versions used a today=true flag; turn it into a scheduled day.
+function migrate() {
+  let changed = false; const n = Date.now();
+  for (const t of S.tasks) if (t.today && !t.day) { t.day = t.done ? dateOf(t.doneAt || n) : todayStr(); t.today = false; t.updatedAt = n; changed = true; }
+  return changed;
+}
+function saveLocal() { localStorage.setItem(LS, JSON.stringify(S.tasks)); }
 function upd(id, patch) { const t = byId(id); if (!t) return; Object.assign(t, patch, { updatedAt: Date.now() }); commit(); }
 function add(list) { S.tasks.push(...list); commit(); }
-function commit() { localStorage.setItem(LS, JSON.stringify(S.tasks)); render(); schedulePush(); }
+function commit() { saveLocal(); render(); schedulePush(); }
 
 // ---------- sync ----------
 async function api(path, opts = {}) {
   const c = cfg();
-  if (!c.url || !c.token) throw new Error("Connect your Worker in Settings (gear icon) to use Claude.");
+  if (!c.url || !c.token) throw new Error("Connect your Worker in Settings (gear icon).");
   const base = cleanUrl(c.url);
   let r;
   try { r = await fetch(base + path, { ...opts, headers: { authorization: "Bearer " + c.token, "content-type": "application/json" } }); }
@@ -185,16 +243,38 @@ let pushT, syncing = false;
 function setSync(t) { $("#sync").textContent = t; }
 function schedulePush() { if (!cfg().url) return; clearTimeout(pushT); setSync("…"); pushT = setTimeout(push, 700); }
 async function push() {
-  try { const d = await api("/tasks", { method: "PUT", body: JSON.stringify({ tasks: S.tasks }) }); S.tasks = merge(S.tasks, d.tasks); localStorage.setItem(LS, JSON.stringify(S.tasks)); setSync("synced"); render(); }
+  try { const d = await api("/tasks", { method: "PUT", body: JSON.stringify({ tasks: S.tasks }) }); S.tasks = merge(S.tasks, d.tasks); saveLocal(); setSync("synced"); render(); }
   catch (e) { setSync("offline"); }
 }
 async function pull() {
   if (!cfg().url || syncing) return; syncing = true;
-  try { const d = await api("/tasks"); S.ai = !!d.ai; localStorage.setItem("tasker.ai", S.ai ? "1" : "0"); S.tasks = merge(S.tasks, d.tasks); localStorage.setItem(LS, JSON.stringify(S.tasks)); setSync("synced"); render(); }
-  catch (e) { setSync("offline"); } finally { syncing = false; }
+  try {
+    const d = await api("/tasks"); S.ai = !!d.ai; localStorage.setItem("tasker.ai", S.ai ? "1" : "0");
+    S.tasks = merge(S.tasks, d.tasks); const m = migrate(); saveLocal(); setSync("synced"); render(); if (m) schedulePush();
+  } catch (e) { setSync("offline"); } finally { syncing = false; }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pull(); });
 setInterval(() => { if (!document.hidden) pull(); }, 60000);
+
+// ---------- game ----------
+function stats() {
+  const done = tasks().filter((t) => t.done);
+  const xp = done.reduce((s, t) => s + pts(t), 0);
+  const spent = recs("redeem").reduce((s, r) => s + (r.cost || 0), 0);
+  let level = 1, rem = xp;
+  while (rem >= 20 * level) { rem -= 20 * level; level++; }
+  const days = new Set(done.filter((t) => t.doneAt).map((t) => dateOf(t.doneAt)));
+  const t0 = todayStr(); let streak = 0, d = days.has(t0) ? t0 : addDays(t0, -1);
+  while (days.has(d)) { streak++; d = addDays(d, -1); }
+  const ptsOn = (day) => done.filter((t) => t.doneAt && dateOf(t.doneAt) === day).reduce((s, t) => s + pts(t), 0);
+  const week = done.filter((t) => t.doneAt && dateOf(t.doneAt) > addDays(t0, -7)).reduce((s, t) => s + pts(t), 0);
+  return { xp, level, rem, need: 20 * level, coins: xp - spent, streak, today: ptsOn(t0), week, ptsOn };
+}
+let toastT;
+function toast(text, big) {
+  const t = $("#toast"); t.textContent = text; t.className = "toast show" + (big ? " big" : "");
+  clearTimeout(toastT); toastT = setTimeout(() => (t.className = "toast" + (big ? " big" : "")), big ? 2600 : 1300);
+}
 
 // ---------- messages ----------
 function say(text, isErr) {
@@ -210,35 +290,59 @@ async function busy(key, btn, fn) {
   try { await fn(); } catch (e) { say(e.message, true); } finally { S.busy = null; btn.disabled = false; btn.innerHTML = old; }
 }
 
+// ---------- day logic ----------
+function onDay(t, d) {
+  if (t.done || L(t) !== "active") return false;
+  const t0 = todayStr();
+  if (d === t0) return (t.day && t.day <= t0) || (!t.day && t.due && t.due <= t0);
+  if (d < t0) return false;
+  return t.day === d || (!t.day && t.due === d);
+}
+const eff = (t) => t.day || t.due || null;
+function dayName(d, long) {
+  const t0 = todayStr();
+  if (d === t0) return "Today";
+  if (d === addDays(t0, 1)) return "Tomorrow";
+  if (d === addDays(t0, -1)) return "Yesterday";
+  return new Date(d + "T12:00").toLocaleDateString(undefined, long ? { weekday: "long", month: "short", day: "numeric" } : { weekday: "short", month: "short", day: "numeric" });
+}
+const shortDay = (d) => {
+  const t0 = todayStr();
+  if (d === t0) return "Today"; if (d === addDays(t0, 1)) return "Tomorrow";
+  const dt = new Date(d + "T12:00"), diff = (dt - new Date(t0 + "T12:00")) / 864e5;
+  return dt.toLocaleDateString(undefined, diff > 0 && diff < 7 ? { weekday: "short" } : { month: "short", day: "numeric" });
+};
+
 // ---------- actions ----------
 $("#addPlain").onclick = () => {
   const lines = $("#dump").value.split("\n").map((s) => s.replace(/^[-*•\s\d.)]+/, "").trim()).filter(Boolean);
   if (!lines.length) return;
-  const n = Date.now();
-  add(lines.map((title, i) => mk({ title, order: n + i, list: viewList(), today: S.view === "today" })));
+  const n = Date.now(), list = S.view === "someday" || S.view === "maybe" ? S.view : "active";
+  const day = S.view === "day" ? (S.day < todayStr() ? todayStr() : S.day) : null;
+  add(lines.map((title, i) => mk({ title, order: n + i, list, day })));
   $("#dump").value = "";
 };
 $("#addAi").onclick = (e) => busy("dump", e.currentTarget, async () => {
   const text = $("#dump").value.trim(); if (!text) return;
-  const d = await api("/ai/dump", { method: "POST", body: JSON.stringify({ text, today: todayStr(), existing: live().filter((t) => !t.done).map((t) => t.title) }) });
+  const d = await api("/ai/dump", { method: "POST", body: JSON.stringify({ text, today: todayStr(), existing: tasks().filter((t) => !t.done).map((t) => t.title) }) });
   const n = Date.now(), out = [];
   (d.tasks || []).forEach((x, i) => {
-    const p = mk({ title: x.title, notes: x.notes || "", priority: x.priority || 2, due: x.due || null, list: LISTS[x.list] ? x.list : "active", order: n + i * 100 });
+    const p = mk({ title: x.title, notes: x.notes || "", priority: x.priority || 2, points: POINTS.includes(x.points) ? x.points : 1, due: x.due || null, list: LISTS[x.list] ? x.list : "active", order: n + i * 100 });
     out.push(p);
     (x.subtasks || []).forEach((s, j) => out.push(mk({ title: s, parentId: p.id, order: n + i * 100 + j + 1 })));
   });
   add(out); $("#dump").value = "";
   const c = { active: 0, someday: 0, maybe: 0 }; out.filter((t) => !t.parentId).forEach((t) => c[t.list]++);
-  say("Added " + Object.entries(c).filter(([, v]) => v).map(([k, v]) => `${v} to ${LISTS[k]}`).join(", ") + ". Tap ✨ Plan my day to pick today's.");
+  say("Added " + Object.entries(c).filter(([, v]) => v).map(([k, v]) => `${v} to ${LISTS[k]}`).join(", ") + ".");
 });
 $("#plan").onclick = (e) => busy("plan", e.currentTarget, async () => {
-  const open = live().filter((t) => !t.done && !t.parentId && L(t) !== "maybe");
-  const d = await api("/ai/plan", { method: "POST", body: JSON.stringify({ today: todayStr(), context: $("#ctx").value.trim(), tasks: open.map(({ id, title, priority, due, list }) => ({ id, title, priority, due, list })) }) });
-  const n = Date.now(), chosen = new Set(d.today_ids);
+  const open = tasks().filter((t) => !t.done && !t.parentId && L(t) !== "maybe");
+  const d = await api("/ai/plan", { method: "POST", body: JSON.stringify({ today: S.day, context: $("#ctx").value.trim(), tasks: open.map(({ id, title, priority, due, list }) => ({ id, title, priority, due, list })) }) });
+  const n = Date.now(), t0 = todayStr();
   for (const t of open) {
     const i = d.today_ids.indexOf(t.id);
-    if (chosen.has(t.id)) Object.assign(t, { today: true, list: "active", order: n + i, updatedAt: n });
-    else if (t.today) Object.assign(t, { today: false, updatedAt: n });
+    if (i >= 0) Object.assign(t, { day: S.day, list: "active", order: n + i, updatedAt: n });
+    else if (t.day && (t.day === S.day || (S.day === t0 && t.day < t0))) Object.assign(t, { day: null, updatedAt: n });
   }
   commit(); say(d.message);
 });
@@ -255,132 +359,247 @@ async function think(t, btn) {
     upd(t.id, { notes: (t.notes ? t.notes.trim() + "\n\n" : "") + brief });
   });
 }
-function toggle(t) { const done = !t.done; upd(t.id, { done, doneAt: done ? Date.now() : null }); }
+function toggle(t) {
+  const done = !t.done, before = stats().level;
+  upd(t.id, { done, doneAt: done ? Date.now() : null });
+  if (done) {
+    const s = stats();
+    if (s.level > before) toast(`Level up! You're level ${s.level} 🎉`, true);
+    else if (s.today >= goal() && s.today - pts(t) < goal()) toast(`Daily goal hit! +${pts(t)} XP 🔥`, true);
+    else toast(`+${pts(t)} XP`);
+  }
+}
 function remove(t) {
   const n = Date.now(), ids = new Set([t.id, ...kids(t.id).map((k) => k.id)]);
   S.tasks.forEach((x) => { if (ids.has(x.id)) Object.assign(x, { deleted: true, updatedAt: n }); });
   S.openId = null; commit();
 }
+function schedule(t, day) { upd(t.id, { day, list: day ? "active" : L(t) }); }
 
 // ---------- render ----------
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-function fmtDue(d) {
-  if (!d) return null; const t = todayStr();
-  if (d === t) return ["Today", false];
-  if (d < t) return ["Overdue · " + d.slice(5), true];
-  const dt = new Date(d + "T12:00"); return [dt.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }), false];
-}
-function isToday(t) { return !t.done && L(t) === "active" && (t.today || (t.due && t.due <= todayStr())); }
+function chip(label, on, fn, cls = "") { const b = el("button", "chip " + cls + (on ? " on" : ""), label); b.onclick = fn; return b; }
 
-function row(t, sub) {
+function row(t, sub, ctx) {
   const li = el("li", "task" + (t.done ? " done" : ""));
   const r = el("div", "trow");
   const c = el("button", "chk p" + t.priority); c.setAttribute("aria-label", t.done ? "Mark not done" : "Complete"); c.onclick = () => toggle(t);
   const b = el("div", "body"); b.append(el("div", "title", t.title));
-  const meta = el("div", "meta"), due = fmtDue(t.due);
-  if (due) { const s = el("span", due[1] ? "late" : "", due[0]); meta.append(s); }
+  const meta = el("div", "meta"), t0 = todayStr();
+  meta.append(el("span", "pts", "⚡" + pts(t)));
+  if (!t.done) {
+    if (t.day && ctx !== "day") meta.append(el("span", t.day < t0 ? "late" : "", "📅 " + shortDay(t.day)));
+    if (t.due) meta.append(el("span", t.due < t0 ? "late" : "", (t.due < t0 ? "Overdue · " : "Due ") + shortDay(t.due)));
+    if (ctx === "day" && t.day && t.day < t0) meta.append(el("span", "late", "from " + shortDay(t.day)));
+  }
   const ks = kids(t.id); if (ks.length) meta.append(el("span", "", `${ks.filter((k) => k.done).length}/${ks.length} steps`));
   if (t.notes) meta.append(el("span", "", "📝"));
-  if (S.view === "done") {
+  if (ctx === "done") {
     const par = t.parentId && byId(t.parentId);
     if (par) meta.append(el("span", "", "step of " + par.title));
     else if (L(t) !== "active") meta.append(el("span", "", LISTS[L(t)]));
     if (t.doneAt) meta.append(el("span", "", new Date(t.doneAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })));
   }
-  if (meta.childNodes.length) b.append(meta);
+  b.append(meta);
   b.onclick = () => { S.openId = S.openId === t.id ? null : t.id; render(); };
   r.append(c, b);
-  if (!sub && !t.done && L(t) === "active") { const st = el("button", "star" + (t.today ? " on" : ""), "★"); st.setAttribute("aria-label", "Toggle today"); st.onclick = () => upd(t.id, { today: !t.today }); r.append(st); }
+  if (!sub && !t.done) {
+    if (ctx === "day") {
+      const q = el("button", "quick", "⏭"); q.title = "Push to next day"; q.setAttribute("aria-label", "Push to next day");
+      q.onclick = () => { const nd = addDays(S.day < t0 ? t0 : S.day, 1); schedule(t, nd); toast("Moved to " + dayName(nd)); };
+      r.append(q);
+    } else if (L(t) !== "maybe") {
+      const on = t.day === t0, q = el("button", "quick" + (on ? " on" : ""), "☀"); q.setAttribute("aria-label", on ? "Unschedule" : "Do today");
+      q.onclick = () => { schedule(t, on ? null : t0); if (!on) toast("Added to Today"); };
+      r.append(q);
+    }
+  }
   li.append(r);
   if (S.openId === t.id) li.append(editor(t, sub));
-  if (!sub && ks.length && S.view !== "done") { const ul = el("ul", "subs"); ks.forEach((k) => ul.append(row(k, true))); li.append(ul); }
+  if (!sub && ks.length && ctx !== "done") { const ul = el("ul", "subs"); ks.forEach((k) => ul.append(row(k, true, ctx))); li.append(ul); }
   return li;
 }
 function editor(t, sub) {
-  const w = el("div", "edit");
+  const w = el("div", "edit"), t0 = todayStr();
   const ti = el("input"); ti.value = t.title; ti.onchange = () => ti.value.trim() && upd(t.id, { title: ti.value.trim() });
   const no = el("textarea"); no.placeholder = "Notes"; no.value = t.notes || ""; no.onchange = () => upd(t.id, { notes: no.value });
+  w.append(ti, no);
+  w.append(el("label", "", "Effort (points)"));
+  const pc = el("div", "chips"); POINTS.forEach((p) => pc.append(chip("⚡" + PTS_LABEL[p], pts(t) === p, () => upd(t.id, { points: p })))); w.append(pc);
+  if (!t.done) {
+    w.append(el("label", "", "Do on"));
+    const dc = el("div", "chips");
+    dc.append(chip("Today", t.day === t0, () => schedule(t, t0), "day"), chip("Tomorrow", t.day === addDays(t0, 1), () => schedule(t, addDays(t0, 1)), "day"));
+    const dp = el("input"); dp.type = "date"; dp.value = t.day || ""; dp.style.cssText = "width:auto;flex:1 1 140px;padding:5px 8px"; dp.onchange = () => schedule(t, dp.value || null);
+    dc.append(dp, chip("No date", !t.day, () => schedule(t, null), "day"));
+    w.append(dc);
+  }
   const r = el("div", "row");
   const pr = el("select"); [["1", "High priority"], ["2", "Normal"], ["3", "Low"]].forEach(([v, l]) => { const o = el("option", "", l); o.value = v; pr.append(o); });
   pr.value = String(t.priority); pr.onchange = () => upd(t.id, { priority: +pr.value });
-  const du = el("input"); du.type = "date"; du.value = t.due || ""; du.onchange = () => upd(t.id, { due: du.value || null });
-  r.append(pr, du);
+  const du = el("input"); du.type = "date"; du.value = t.due || ""; du.title = "Deadline"; du.onchange = () => upd(t.id, { due: du.value || null });
+  const dw = el("div"); dw.append(el("label", "", "Deadline"), du); dw.style.flex = "1 1 140px";
+  const pw = el("div"); pw.append(el("label", "", "Priority"), pr); pw.style.flex = "1 1 120px";
+  r.append(pw, dw);
   if (!sub) {
-    const ls = el("select"); Object.entries(LISTS).forEach(([v, l]) => { const o = el("option", "", "List: " + l); o.value = v; ls.append(o); });
-    ls.value = L(t); ls.onchange = () => { upd(t.id, { list: ls.value, today: ls.value === "active" ? t.today : false }); S.openId = null; render(); };
-    r.append(ls);
+    const ls = el("select"); Object.entries(LISTS).forEach(([v, l]) => { const o = el("option", "", l); o.value = v; ls.append(o); });
+    ls.value = L(t); ls.onchange = () => { upd(t.id, { list: ls.value, day: ls.value === "active" ? t.day : null }); S.openId = null; render(); };
+    const lw = el("div"); lw.append(el("label", "", "List"), ls); lw.style.flex = "1 1 120px"; r.append(lw);
   }
+  w.append(r);
   const a = el("div", "row");
   if (!sub && !t.done) {
-    const lst = L(t);
-    if (lst === "someday") { const b = el("button", "btn sm", "▶ Do today"); b.onclick = () => { upd(t.id, { list: "active", today: true }); say(`Moved to Today: ${t.title}`); }; a.append(b); }
-    if (lst === "maybe") {
+    if (L(t) === "maybe") {
       if (S.ai) { const th = el("button", "btn sm", "✨ Think it through"); th.onclick = () => think(t, th); a.append(th); }
       const go = el("button", "btn sm", "✓ Commit"); go.onclick = () => { upd(t.id, { list: "active" }); say(`Committed — now in Tasks: ${t.title}`); }; a.append(go);
     } else if (S.ai) { const bd = el("button", "btn sm", "✨ Break down"); bd.onclick = () => breakdown(t, bd); a.append(bd); }
   }
   const add1 = el("button", "btn sm", "+ Step"); add1.onclick = () => { const s = prompt("Step"); if (s && s.trim()) add([mk({ title: s.trim(), parentId: sub ? t.parentId : t.id })]); };
-  a.append(add1, el("span"));
-  a.lastChild.style.flex = "1";
-  const del = el("button", "btn sm", L(t) === "maybe" && !sub ? "Drop it" : "Delete"); del.style.color = "var(--hi)"; del.onclick = () => remove(t); a.append(del);
-  w.append(ti, no, r, a);
+  const sp = el("span"); sp.style.flex = "1";
+  const del = el("button", "btn sm", L(t) === "maybe" && !sub ? "Drop it" : "Delete"); del.style.color = "var(--hi)"; del.onclick = () => remove(t);
+  a.append(add1, sp, del);
+  w.append(a);
   return w;
 }
-const TITLES = { today: "Today", inbox: "Tasks", someday: "Free time", maybe: "Maybe", done: "Done" };
+function renderGame() {
+  const s = stats(), g = $("#game"); g.innerHTML = "";
+  const lv = el("div", "lvl"); lv.append(el("small", "", "LV"), document.createTextNode(s.level));
+  const mid = el("div", "gmid");
+  const gt = el("div", "gtxt"); gt.append(el("span", "", `Today ${s.today}/${goal()} pts`), el("span", "", `${s.rem}/${s.need} XP`));
+  const gb = el("div", "bar goal"); const gi = el("i"); gi.style.width = Math.min(100, (s.today / goal()) * 100) + "%"; gb.append(gi);
+  const xb = el("div", "bar"); const xi = el("i"); xi.style.width = (s.rem / s.need) * 100 + "%"; xb.append(xi);
+  mid.append(gt, gb, xb);
+  const side = el("div", "gside"); side.append(el("div", "", "🔥 " + s.streak), el("div", "", "🪙 " + s.coins));
+  g.append(lv, mid, side);
+}
+const TITLES = { inbox: "Tasks", someday: "Free time", maybe: "Maybe", done: "Done" };
 const INTROS = {
-  someday: "Take-it-or-leave-it stuff for when you have spare time. Never shows up in Today unless you pull it in.",
-  maybe: "Ideas you're not sure you want to do. Parked here so they stop taking up headspace. Open one to think it through, commit, or drop it.",
+  someday: "Take-it-or-leave-it stuff for spare time. Tap ☀ to pull one into today.",
+  maybe: "Ideas you're not sure you want to do. Parked so they stop taking headspace. Open one to think it through, commit, or drop it.",
 };
 const EMPTY = {
-  today: "Nothing on today. Dump your thoughts above, then ✨ Plan my day.",
   inbox: "No open tasks. Nice.",
   someday: "Nothing here. Low-stakes extras go here (sell the spare fridge, etc.).",
   maybe: "No maybes. Undecided ideas go here (that certification, etc.).",
   done: "Nothing completed yet.",
 };
-function dayLabel(ts) {
-  const d = new Date(ts), k = (x) => x.toDateString(), y = new Date(Date.now() - 864e5);
-  if (k(d) === k(new Date())) return "Today";
-  if (k(d) === k(y)) return "Yesterday";
-  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
-}
+function groupLabel(list, text, cls) { list.append(el("li", "group" + (cls ? " " + cls : ""), text)); }
 function render() {
-  const all = live(), top = all.filter((t) => !t.parentId), v = S.view, open = top.filter((t) => !t.done);
-  const byPri = (a, b) => a.priority - b.priority || (a.due || "9").localeCompare(b.due || "9") || a.order - b.order;
-  let rows;
-  if (v === "today") rows = top.filter(isToday).sort((a, b) => a.order - b.order);
-  else if (v === "inbox") rows = open.filter((t) => L(t) === "active").sort(byPri);
-  else if (v === "someday" || v === "maybe") rows = open.filter((t) => L(t) === v).sort(byPri);
-  else rows = all.filter((t) => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)).slice(0, 300);
-  $("#hdr").firstChild.textContent = TITLES[v];
-  $("#sub").textContent = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  const all = tasks(), top = all.filter((t) => !t.parentId), v = S.view, open = top.filter((t) => !t.done), t0 = todayStr();
+  const byPri = (a, b) => a.priority - b.priority || a.order - b.order;
+  const isDay = v === "day";
+  $("#prevDay").style.display = $("#nextDay").style.display = isDay ? "" : "none";
+  $("#jump").style.display = isDay && S.day !== t0 ? "" : "none";
+  $("#ttl").textContent = isDay ? dayName(S.day) : TITLES[v];
+  $("#sub").textContent = new Date((isDay ? S.day : t0) + "T12:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   $("#intro").textContent = INTROS[v] || ""; $("#intro").style.display = INTROS[v] ? "" : "none";
-  $("#planCard").style.display = v === "today" && S.ai ? "" : "none";
-  $("#planHint").style.display = v === "today" && !S.ai ? "" : "none";
+  $("#game").style.display = (isDay && S.day === t0) || v === "done" ? "" : "none";
+  renderGame();
+  const future = isDay && S.day >= t0;
+  $("#planCard").style.display = future && S.ai ? "" : "none";
+  $("#planHint").style.display = future && !S.ai ? "" : "none";
+  $("#planHintTxt").textContent = `To plan ${S.day === t0 ? "your day" : dayName(S.day).toLowerCase()}, ask Claude: “Plan ${S.day === t0 ? "my day" : dayName(S.day, true)} in Tasker — I’m post-call, 2 free hours.”`;
+  $("#dumpCard").style.display = v === "done" || (isDay && S.day < t0) ? "none" : "";
   $("#addAi").style.display = S.ai ? "" : "none";
-  $("#aiHint").style.display = S.ai || v === "done" ? "none" : "";
-  $("#dumpCard").style.display = v === "done" ? "none" : "";
-  $("#dump").placeholder = v === "someday" ? "Add free-time stuff, one per line" : v === "maybe" ? "Add ideas you're unsure about, one per line" : "Brain dump — everything on your mind. One task per line, or just ramble.";
-  $("#cToday").textContent = top.filter(isToday).length;
+  $("#aiHint").style.display = S.ai ? "none" : "";
+  $("#dump").placeholder = v === "someday" ? "Add free-time stuff, one per line" : v === "maybe" ? "Add ideas you're unsure about, one per line"
+    : isDay ? `Add tasks for ${dayName(S.day).toLowerCase() === "today" ? "today" : dayName(S.day)}, one per line` : "Brain dump — one task per line";
+  $("#cToday").textContent = top.filter((t) => onDay(t, t0)).length;
   $("#cInbox").textContent = open.filter((t) => L(t) === "active").length;
   $("#cSomeday").textContent = open.filter((t) => L(t) === "someday").length;
   $("#cMaybe").textContent = open.filter((t) => L(t) === "maybe").length;
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
-  const stats = $("#stats"); stats.innerHTML = ""; stats.style.display = v === "done" ? "" : "none";
-  if (v === "done") {
-    const doneTop = all.filter((t) => t.done && !t.parentId), sod = new Date().setHours(0, 0, 0, 0);
-    [["Today", doneTop.filter((t) => (t.doneAt || 0) >= sod).length], ["Last 7 days", doneTop.filter((t) => (t.doneAt || 0) >= sod - 6 * 864e5).length], ["All time", doneTop.length]]
-      .forEach(([l, n]) => { const d = el("div"); d.append(el("b", "", n), el("span", "", l)); stats.append(d); });
-  }
+
+  const st = $("#stats"); st.innerHTML = ""; st.style.display = v === "done" ? "" : "none";
+  const s = stats();
+  if (v === "done") [["Points today", s.today], ["Last 7 days", s.week], ["Streak", "🔥 " + s.streak]].forEach(([l, n]) => { const d = el("div"); d.append(el("b", "", n), el("span", "", l)); st.append(d); });
+
   const list = $("#list"); list.innerHTML = "";
-  if (!rows.length) list.append(el("li", "empty", v === "today" && !S.ai ? "Nothing on today. Star (★) tasks to pull them in, or ask Claude to plan your day." : EMPTY[v]));
-  let last = null;
-  rows.forEach((t) => {
-    if (v === "done") { const lbl = t.doneAt ? dayLabel(t.doneAt) : "Earlier"; if (lbl !== last) { list.append(el("li", "day", lbl)); last = lbl; } }
-    list.append(row(t, v === "done"));
-  });
+  const push = (t, ctx) => list.append(row(t, ctx === "done" && !!t.parentId, ctx));
+  if (isDay) {
+    const openRows = top.filter((t) => onDay(t, S.day)).sort((a, b) => (a.day ? 0 : 1) - (b.day ? 0 : 1) || a.order - b.order);
+    const doneRows = all.filter((t) => t.done && t.doneAt && dateOf(t.doneAt) === S.day).sort((a, b) => b.doneAt - a.doneAt);
+    if (!openRows.length && !doneRows.length) list.append(el("li", "empty",
+      S.day < t0 ? "Nothing was completed this day." : S.day === t0 ? "Nothing on today. Tap ☀ on tasks to pull them in, or ask Claude to plan your day." : "Nothing planned yet. Add tasks above, or set “Do on” for any task."));
+    if (S.day < t0 && doneRows.length) groupLabel(list, `Completed · ⚡${s.ptsOn(S.day)}`);
+    openRows.forEach((t) => push(t, "day"));
+    if (S.day >= t0 && doneRows.length) groupLabel(list, `Done ${S.day === t0 ? "today" : ""} · ⚡${s.ptsOn(S.day)}`);
+    doneRows.forEach((t) => push(t, "done"));
+  } else if (v === "inbox") {
+    const act = open.filter((t) => L(t) === "active");
+    const groups = [
+      ["Overdue", "late", act.filter((t) => eff(t) && eff(t) < t0)],
+      ["Today", "", act.filter((t) => eff(t) === t0)],
+      ["Upcoming", "", act.filter((t) => eff(t) > t0).sort((a, b) => eff(a).localeCompare(eff(b)) || byPri(a, b))],
+      ["No date", "", act.filter((t) => !eff(t))],
+    ];
+    if (!act.length) list.append(el("li", "empty", EMPTY.inbox));
+    for (const [label, cls, rows] of groups) {
+      if (!rows.length) continue;
+      groupLabel(list, `${label} · ${rows.length}`, cls);
+      (label === "Upcoming" ? rows : rows.sort(byPri)).forEach((t) => push(t, "inbox"));
+    }
+  } else if (v === "someday" || v === "maybe") {
+    const rows = open.filter((t) => L(t) === v).sort(byPri);
+    if (!rows.length) list.append(el("li", "empty", EMPTY[v]));
+    rows.forEach((t) => push(t, v));
+  } else {
+    const rows = all.filter((t) => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)).slice(0, 300);
+    if (!rows.length) list.append(el("li", "empty", EMPTY.done));
+    let last = null;
+    rows.forEach((t) => {
+      const day = t.doneAt ? dateOf(t.doneAt) : null, lbl = day ? `${dayName(day)} · ⚡${s.ptsOn(day)}` : "Earlier";
+      if (lbl !== last) { groupLabel(list, lbl); last = lbl; }
+      push(t, "done");
+    });
+  }
 }
-document.querySelectorAll("nav button").forEach((b) => (b.onclick = () => { S.view = b.dataset.v; S.openId = null; say(""); render(); scrollTo(0, 0); }));
+function go(v) { S.view = v; S.openId = null; if (v === "day") S.day = todayStr(); say(""); render(); scrollTo(0, 0); }
+document.querySelectorAll("nav button").forEach((b) => (b.onclick = () => go(b.dataset.v)));
+$("#prevDay").onclick = () => { S.day = addDays(S.day, -1); S.openId = null; render(); };
+$("#nextDay").onclick = () => { S.day = addDays(S.day, 1); S.openId = null; render(); };
+$("#jump").onclick = () => { S.day = todayStr(); render(); };
+let sx = null;
+document.querySelector("main").addEventListener("touchstart", (e) => { sx = S.view === "day" && !e.target.closest("input,textarea,select,.edit") ? e.touches[0].clientX : null; }, { passive: true });
+document.querySelector("main").addEventListener("touchend", (e) => {
+  if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null;
+  if (Math.abs(dx) > 70) { S.day = addDays(S.day, dx < 0 ? 1 : -1); S.openId = null; render(); }
+}, { passive: true });
+
+// ---------- rewards ----------
+const shop = $("#shop");
+const SUGGEST = [["Fancy coffee", 15], ["Episode of a show", 10], ["Takeout night", 60], ["Sleep in, no alarm", 40], ["Buy something small", 100]];
+function renderShop() {
+  const s = stats();
+  const st = $("#shopStats"); st.innerHTML = "";
+  [["Coins", "🪙 " + s.coins], ["Level", s.level], ["Total XP", s.xp]].forEach(([l, n]) => { const d = el("div"); d.append(el("b", "", n), el("span", "", l)); st.append(d); });
+  const box = $("#rewards"); box.innerHTML = "";
+  const rewards = recs("reward").sort((a, b) => a.cost - b.cost);
+  if (!rewards.length) box.append(el("p", "hint", "No rewards yet. Add your own, or tap a suggestion."));
+  rewards.forEach((r) => {
+    const row = el("div", "reward"), b = el("div", "body");
+    b.append(el("div", "", r.title), el("b", "", "🪙 " + r.cost));
+    const buy = el("button", "btn sm ai", "Redeem"); buy.disabled = s.coins < r.cost;
+    buy.onclick = () => { if (!confirm(`Spend ${r.cost} coins on “${r.title}”?`)) return; add([mk({ kind: "redeem", title: r.title, cost: r.cost, at: Date.now() })]); renderShop(); toast(`Enjoy: ${r.title} 🎁`, true); };
+    const x = el("button", "btn sm", "✕"); x.style.color = "var(--mute)"; x.onclick = () => { upd(r.id, { deleted: true }); renderShop(); };
+    row.append(b, buy, x); box.append(row);
+  });
+  const sg = $("#suggest"); sg.innerHTML = "";
+  const have = new Set(rewards.map((r) => r.title.toLowerCase()));
+  SUGGEST.filter(([t]) => !have.has(t.toLowerCase())).forEach(([t, c]) => sg.append(chip(`+ ${t} · ${c}`, false, () => { add([mk({ kind: "reward", title: t, cost: c })]); renderShop(); })));
+  const red = recs("redeem").sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 8);
+  $("#redeemed").textContent = red.length ? red.map((r) => `${r.title} (−${r.cost}) · ${dayName(dateOf(r.at || r.createdAt))}`).join("\n") : "Nothing yet.";
+  $("#redeemed").style.whiteSpace = "pre-line";
+  $("#goal").value = goal();
+}
+$("#game").onclick = () => { renderShop(); shop.showModal(); };
+$("#shopClose").onclick = () => shop.close();
+$("#rAdd").onclick = () => {
+  const t = $("#rTitle").value.trim(), c = Math.round(+$("#rCost").value);
+  if (!t || !(c > 0)) return;
+  add([mk({ kind: "reward", title: t, cost: c })]); $("#rTitle").value = ""; $("#rCost").value = ""; renderShop();
+};
+$("#goal").onchange = () => { localStorage.setItem(GOAL, Math.max(1, Math.round(+$("#goal").value) || 8)); render(); };
 
 // ---------- settings ----------
 const dlg = $("#settings");
@@ -390,13 +609,14 @@ $("#sSave").onclick = () => { localStorage.setItem(CFG, JSON.stringify({ url: cl
 $("#sTest").onclick = async () => {
   const keep = localStorage.getItem(CFG);
   localStorage.setItem(CFG, JSON.stringify({ url: cleanUrl($("#sUrl").value), token: $("#sTok").value.trim() }));
-  try { const d = await api("/tasks"); $("#sOut").textContent = `✅ Connected — ${d.tasks.filter((t) => !t.deleted).length} tasks on the server. In-app AI: ${d.ai ? "on" : "off (use Claude via the connector)"}.`; }
+  try { const d = await api("/tasks"); $("#sOut").textContent = `✅ Connected — ${d.tasks.filter(isTask).length} tasks on the server. Tap Save to keep these settings.`; }
   catch (e) { $("#sOut").textContent = "❌ " + e.message; }
   finally { keep ? localStorage.setItem(CFG, keep) : localStorage.removeItem(CFG); }
 };
-$("#sExport").onclick = () => { const a = el("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(live(), null, 2)], { type: "application/json" })); a.download = "tasker-" + todayStr() + ".json"; a.click(); };
-$("#sClear").onclick = () => { if (!confirm("Delete all completed tasks?")) return; const n = Date.now(); S.tasks.forEach((t) => { if (t.done && !t.deleted) Object.assign(t, { deleted: true, updatedAt: n }); }); commit(); };
+$("#sExport").onclick = () => { const a = el("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S.tasks.filter((t) => !t.deleted), null, 2)], { type: "application/json" })); a.download = "tasker-" + todayStr() + ".json"; a.click(); };
+$("#sClear").onclick = () => { if (!confirm("Delete all completed tasks? (Your XP comes from completed tasks, so this resets it.)")) return; const n = Date.now(); S.tasks.forEach((t) => { if (isTask(t) && t.done) Object.assign(t, { deleted: true, updatedAt: n }); }); commit(); };
 
+if (migrate()) saveLocal();
 render(); pull();
 </script>
 </body>
