@@ -4,7 +4,8 @@ A phone-first task app that Claude can run for you:
 - **Brain dump → tasks**: type or ramble, Claude turns it into clean tasks with priorities, due dates and steps
 - **Break down**: split any task into small next steps
 - **Plan my day**: Claude picks today's list, must-dos first
-- **Projects**: big goals made of steps, where steps can have their own steps (Get attending job → Texas license → fingerprints → book appointment). Each project shows progress, target date and the next step; ☀ pulls the next step into today; finishing a project earns +10 XP
+- **Projects**: big goals made of steps, where steps can have their own steps (Get attending job → Texas license → fingerprints → book appointment). Each project shows progress, target date and the next step; ☀ pulls the next step into today; finishing a project earns +10 XP. Each project has its own Plan / Free time / Maybe / Done tabs (progress counts only the Plan), and its steps sort Smart (dates, then priority), by Priority, or Custom — drag ≡ or use ↑ ↓ ⇥ ⇤. Move any step to another project, turn it into its own project, or merge projects
+- **Tasks tab** also lists each project's next step
 - **Free time list**: take-it-or-leave-it stuff (sell the spare fridge). Hidden from Today; ▶ Do today pulls one in
 - **Maybe list**: ideas you're unsure about. Ask Claude to think one through and it writes a quick why / why not / effort / first step into the notes; then Commit or Drop it
 - **Days**: flip between days with ‹ › (or swipe), schedule any task with “Do on”, ⏭ pushes a task to the next day; unfinished tasks roll over to today

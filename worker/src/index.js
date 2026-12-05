@@ -209,7 +209,7 @@ const MCP_INSTRUCTIONS = [
   "Break down: add 3-7 small ordered steps with add_tasks using parent_id, each with points.",
   "Plan a day: list open and someday tasks, pick a realistic list (at most 7, must-dos first, free-time items only if they have spare time), call plan_day (pass date for days other than today), then explain the plan in 1-2 sentences.",
   "Think it through (maybe items): write a short brief — why, why not, effort, smallest first step, one deciding question — and save it with update_task notes (append; keep existing notes).",
-  "Projects are big multi-step goals (e.g. launch an app, get an attending job). Create one with add_project, then add its steps with add_tasks using project_id (or project with the project's name); steps can have their own steps via parent_id (any depth), e.g. Get job → Texas license → each license step. Give every step points. Leaf steps are the actionable ones. Use list_projects to see progress and next steps, and list_tasks with project_id to see a project's full tree. Mark a project done with update_project done=true (+10 XP bonus).",
+  "Projects are big multi-step goals (e.g. launch an app, get an attending job). Create one with add_project, then add its steps with add_tasks using project_id (or project with the project's name); steps can have their own steps via parent_id (any depth), e.g. Get job → Texas license → each license step. Give every step points. Leaf steps are the actionable ones. Use list_projects to see progress and next steps, and list_tasks with project_id to see a project's full tree. Mark a project done with update_project done=true (+10 XP bonus). Projects have their own Plan / Free time / Maybe: a project step's list puts it in one (e.g. an unsure Moonward feature idea = add_tasks with the project and list maybe); progress and the next step count only Plan steps. Step order follows the project's sort (smart, priority or custom); reorder with update_task after_id, nest or un-nest with parent_id. To split a step into its own project: add_project, move each of its sub-steps with update_task project_id, then delete the old step. Merge with update_project merge_into.",
   "get_stats shows level, XP, streak and coins if they ask how they're doing.",
   "Keep replies short and confirm what changed.",
 ].join(" ");
@@ -247,19 +247,49 @@ function projectOf(t, byId) {
   while (cur && guard++ < 20) { if (cur.projectId) return cur.projectId; cur = cur.parentId ? byId.get(cur.parentId) : null; }
   return null;
 }
+// Step ordering inside a project: smart (dates, then priority), priority, or custom (manual).
+const effDate = (t) => t.day || t.due || "9999-99-99";
+const SORTS = {
+  smart: (a, b) => effDate(a).localeCompare(effDate(b)) || (a.priority || 2) - (b.priority || 2) || (a.order || 0) - (b.order || 0),
+  priority: (a, b) => (a.priority || 2) - (b.priority || 2) || effDate(a).localeCompare(effDate(b)) || (a.order || 0) - (b.order || 0),
+  custom: (a, b) => (a.order || 0) - (b.order || 0),
+};
+const sortOf = (p) => SORTS[p && p.sort] || SORTS.smart;
 function projectSummary(p, records) {
   const byId = new Map(records.map((r) => [r.id, r]));
   const mine = records.filter((t) => isTask(t) && projectOf(t, byId) === p.id);
-  const hasKids = new Set(mine.map((t) => t.parentId).filter(Boolean));
-  const leaves = mine.filter((t) => !hasKids.has(t.id));
+  const cmp = sortOf(p);
+  const kids = (id) => mine.filter((t) => t.parentId === id).sort(cmp);
+  const roots = () => mine.filter((t) => t.projectId === p.id && !t.parentId).sort(cmp);
+  // Progress and next step count only the Plan (active list); Free time / Maybe steps are extras.
+  const plan = mine.filter((t) => L(t) === "active");
+  const hasKids = new Set(plan.map((t) => t.parentId).filter(Boolean));
+  const leaves = plan.filter((t) => !hasKids.has(t.id));
   const total = leaves.reduce((s, t) => s + (t.points || 1), 0), done = leaves.filter((t) => t.done).reduce((s, t) => s + (t.points || 1), 0);
-  const order = (list) => list.sort((a, b) => (a.order || 0) - (b.order || 0));
-  // next step: depth-first, first open leaf
-  const kids = (id) => order(mine.filter((t) => t.parentId === id));
   let next = null;
-  const walk = (list) => { for (const t of list) { if (next) return; if (t.done) continue; const k = kids(t.id); if (k.length) walk(k); else next = t; } };
-  walk(order(mine.filter((t) => t.projectId === p.id && !t.parentId)));
-  return { mine, kids, leaves, total, done, pct: total ? Math.round((done / total) * 100) : 0, next };
+  const walk = (list) => { for (const t of list) { if (next) return; if (t.done || L(t) !== "active") continue; const k = kids(t.id).filter((x) => L(x) === "active"); if (k.length) walk(k); else next = t; } };
+  walk(roots());
+  const extras = { someday: mine.filter((t) => !t.done && L(t) === "someday").length, maybe: mine.filter((t) => !t.done && L(t) === "maybe").length };
+  return { mine, kids, roots, leaves, total, done, pct: total ? Math.round((done / total) * 100) : 0, next, extras };
+}
+// Freeze the current displayed order into custom order values for every sibling group in a project.
+function materialize(p, records) {
+  if ((p.sort || "smart") === "custom") return;
+  const sum = projectSummary(p, records), now = Date.now();
+  const fix = (list) => list.forEach((t, i) => { t.order = i * 10; t.updatedAt = now; fix(sum.kids(t.id)); });
+  fix(sum.roots());
+  p.sort = "custom"; p.updatedAt = now;
+}
+// In a custom-ordered project, slot a new step before the first sibling that is less urgent.
+function smartPlace(t, records) {
+  const byId = new Map(records.map((r) => [r.id, r]));
+  const pid = projectOf(t, byId), p = pid && byId.get(pid);
+  if (!p || (p.sort || "smart") !== "custom") return;
+  const sibs = records.filter((r) => isTask(r) && r.id !== t.id && (t.parentId ? r.parentId === t.parentId : (r.projectId === pid && !r.parentId))).sort(SORTS.custom);
+  if (!sibs.length) { t.order = 0; return; }
+  const probe = { ...t, order: Infinity };
+  const i = sibs.findIndex((s) => SORTS.smart(probe, s) < 0);
+  t.order = i === -1 ? (sibs[sibs.length - 1].order || 0) + 10 : i === 0 ? (sibs[0].order || 0) - 10 : ((sibs[i - 1].order || 0) + (sibs[i].order || 0)) / 2;
 }
 
 // Game: XP = points of completed tasks; coins = XP minus rewards redeemed.
@@ -327,6 +357,8 @@ const MCP_TOOLS = [
         done: { type: "boolean" }, list: LIST_ENUM,
         project_id: { type: "string", description: "Move a top-level task into a project (\"\" removes it)" },
         project: { type: "string", description: "Project name, instead of project_id" },
+        parent_id: { type: "string", description: "Nest under another step (any depth); \"\" makes it a top-level step of its project" },
+        after_id: { type: "string", description: "Reorder: place right after this sibling (\"\" = first). Switches the project to custom order" },
       },
       required: ["id"],
     },
@@ -355,18 +387,23 @@ const MCP_TOOLS = [
     description: "Create a project (a big multi-step goal). Then add its steps with add_tasks using project_id.",
     inputSchema: {
       type: "object",
-      properties: { title: { type: "string" }, notes: { type: "string" }, due: { type: "string", description: "Target date YYYY-MM-DD" } },
+      properties: {
+        title: { type: "string" }, notes: { type: "string" }, due: { type: "string", description: "Target date YYYY-MM-DD" },
+        sort: { type: "string", enum: ["smart", "priority", "custom"] },
+      },
       required: ["title"],
     },
   },
   {
     name: "update_project",
-    description: "Edit a project: title, notes, due (\"\" clears), done=true to finish it (+10 XP), deleted=true to delete it and all its steps.",
+    description: "Edit a project: title, notes, due (\"\" clears), sort, done=true to finish it (+10 XP), merge_into=<project id> to merge, deleted=true to delete it and all its steps.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string" }, title: { type: "string" }, notes: { type: "string" }, due: { type: "string" },
         done: { type: "boolean" }, deleted: { type: "boolean" },
+        sort: { type: "string", enum: ["smart", "priority", "custom"], description: "Step order: smart (dates then priority, default), priority, or custom (manual)" },
+        merge_into: { type: "string", description: "Project id to move all this project's steps into; this project is then deleted" },
       },
       required: ["id"],
     },
@@ -396,9 +433,9 @@ function fmtProjectTree(env, records, pid) {
   const p = records.find((r) => isProject(r) && r.id === pid);
   if (!p) throw new Error(`No project with id ${pid}`);
   const sum = projectSummary(p, records), today = localDate(env), out = [];
-  out.push(`Project: ${p.title} | id=${p.id} | ${sum.pct}% (${sum.done}/${sum.total} pts)${p.due ? " | due=" + p.due : ""}${p.done ? " | DONE" : ""}${p.notes ? ` | notes="${p.notes.slice(0, 200)}"` : ""}`);
+  out.push(`Project: ${p.title} | id=${p.id} | sort=${p.sort || "smart"} | ${sum.pct}% of plan (${sum.done}/${sum.total} pts)${p.due ? " | due=" + p.due : ""}${p.done ? " | DONE" : ""}${p.notes ? ` | notes="${p.notes.slice(0, 200)}"` : ""}`);
   const walk = (list, depth) => list.forEach((t) => { out.push("  ".repeat(depth + 1) + taskLine(env, t, today)); walk(sum.kids(t.id), depth + 1); });
-  walk(sum.mine.filter((t) => t.projectId === p.id && !t.parentId).sort((a, b) => (a.order || 0) - (b.order || 0)), 0);
+  walk(sum.roots(), 0);
   if (out.length === 1) out.push("  (no steps yet)");
   if (sum.next) out.push(`Next step: ${sum.next.title} (id=${sum.next.id})`);
   return `Today is ${today}.\n` + out.join("\n");
@@ -437,12 +474,13 @@ async function callTool(env, name, a = {}) {
     return ps.map((p) => {
       const s = projectSummary(p, recs);
       return [`${p.done ? "[x]" : "[ ]"} ${p.title}`, `id=${p.id}`, `${s.pct}% (${s.done}/${s.total} pts, ${s.leaves.filter((t) => !t.done).length} steps left)`,
-        p.due && `due=${p.due}`, s.next && `next="${s.next.title}" (id=${s.next.id})`].filter(Boolean).join(" | ");
+        p.due && `due=${p.due}`, s.next && `next="${s.next.title}" (id=${s.next.id})`,
+        s.extras.someday && `${s.extras.someday} free-time`, s.extras.maybe && `${s.extras.maybe} maybe`].filter(Boolean).join(" | ");
     }).join("\n");
   }
   if (name === "add_project") {
     return mutate(env, (recs) => {
-      const p = newTask({ kind: "project", title: String(a.title || "").slice(0, 200), notes: String(a.notes || ""), due: okDate(a.due) ? a.due : null, points: undefined, list: undefined, day: undefined });
+      const p = newTask({ kind: "project", title: String(a.title || "").slice(0, 200), notes: String(a.notes || ""), due: okDate(a.due) ? a.due : null, sort: SORTS[a.sort] ? a.sort : "smart", points: undefined, list: undefined, day: undefined });
       recs.push(p);
       return `Created project: ${p.title} (id=${p.id}). Add steps with add_tasks using project_id.`;
     });
@@ -455,7 +493,16 @@ async function callTool(env, name, a = {}) {
       if (a.title !== undefined) p.title = a.title;
       if (a.notes !== undefined) p.notes = a.notes;
       if (a.due !== undefined) p.due = okDate(a.due) ? a.due : null;
+      if (SORTS[a.sort]) p.sort = a.sort;
       if (a.done !== undefined) { p.done = !!a.done; p.doneAt = a.done ? now : null; }
+      if (a.merge_into) {
+        const into = recs.find((r) => isProject(r) && r.id === a.merge_into);
+        if (!into || into.id === p.id) throw new Error(`No other project with id ${a.merge_into}`);
+        let n = 0;
+        for (const t of recs) if (isTask(t) && t.projectId === p.id) { t.projectId = into.id; t.updatedAt = now; smartPlace(t, recs); n++; }
+        p.deleted = true; p.updatedAt = now;
+        return `Merged ${n} top-level step(s) from ${p.title} into ${into.title}.`;
+      }
       if (a.deleted) {
         const byId = new Map(recs.map((r) => [r.id, r]));
         let n = 0;
@@ -494,6 +541,7 @@ async function callTool(env, name, a = {}) {
         if (t.parentId && !tasks.some((r) => isTask(r) && r.id === t.parentId)) throw new Error(`No task with id ${t.parentId} to nest under.`);
       }
       tasks.push(...added);
+      for (const t of added) smartPlace(t, tasks);
       return "Added:\n" + added.map((t) => `${t.title} (id=${t.id}, ${t.points} pt${t.points > 1 ? "s" : ""}${t.day ? ", day " + t.day : ""})`).join("\n");
     });
   }
@@ -503,8 +551,30 @@ async function callTool(env, name, a = {}) {
       if (!t) throw new Error(`No task with id ${a.id}`);
       for (const k of ["title", "notes", "priority", "list"]) if (a[k] !== undefined) t[k] = a[k];
       if (POINTS.includes(a.points)) t.points = a.points;
+      const byId = new Map(tasks.map((r) => [r.id, r]));
+      const movedProject = a.project_id !== undefined || a.project !== undefined;
       if (a.project_id !== undefined) t.projectId = a.project_id || null;
       else if (a.project !== undefined) t.projectId = a.project ? projectByName(tasks, a.project) : null;
+      if (movedProject) { t.parentId = null; smartPlace(t, tasks); }
+      if (a.parent_id !== undefined) {
+        if (a.parent_id) {
+          const par = byId.get(a.parent_id);
+          if (!par || !isTask(par)) throw new Error(`No task with id ${a.parent_id}`);
+          let c = par; while (c) { if (c.id === t.id) throw new Error("Can't nest a step inside itself"); c = c.parentId && byId.get(c.parentId); }
+          t.projectId = null; t.parentId = par.id; smartPlace(t, tasks);
+        } else if (t.parentId) {
+          const pid = projectOf(t, byId); t.parentId = null; t.projectId = pid; smartPlace(t, tasks);
+        }
+      }
+      if (a.after_id !== undefined) {
+        const pid = projectOf(t, new Map(tasks.map((r) => [r.id, r]))), p = pid && tasks.find((r) => r.id === pid);
+        if (p) materialize(p, tasks);
+        const sibs = tasks.filter((r) => isTask(r) && r.id !== t.id && (t.parentId ? r.parentId === t.parentId : (pid ? r.projectId === pid && !r.parentId : !r.parentId && !projectOf(r, byId)))).sort(SORTS.custom);
+        const i = a.after_id ? sibs.findIndex((r) => r.id === a.after_id) : -1;
+        if (a.after_id && i < 0) throw new Error(`${a.after_id} isn't a sibling of this step`);
+        const before = i >= 0 ? sibs[i] : null, after = sibs[i + 1];
+        t.order = before && after ? ((before.order || 0) + (after.order || 0)) / 2 : before ? (before.order || 0) + 10 : after ? (after.order || 0) - 10 : 0;
+      }
       if (a.due !== undefined) t.due = okDate(a.due) ? a.due : null;
       if (a.today !== undefined) t.day = a.today ? today : null;
       if (a.day !== undefined) t.day = okDate(a.day) ? a.day : null;

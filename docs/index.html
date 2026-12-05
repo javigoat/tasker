@@ -60,6 +60,14 @@ textarea:focus,input:focus{outline:none;border-color:var(--acc)}
 .pbar{height:7px;border-radius:4px;background:#232733;overflow:hidden;margin:8px 0 4px}.pbar i{display:block;height:100%;background:var(--ok);border-radius:4px}
 .nextpill{display:inline-block;font-size:11px;font-weight:700;color:#1a1408;background:var(--acc);border-radius:6px;padding:0 6px;margin-left:6px;vertical-align:2px}
 .ptag{color:var(--acc)}
+.handle{flex:0 0 auto;width:22px;margin:0 -4px 0 -6px;color:var(--mute);font-size:18px;line-height:22px;text-align:center;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.task.dragging{background:#1f2330;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.45);position:relative;z-index:5}
+.seg{display:flex;gap:6px;margin:10px 0 2px;overflow-x:auto}
+.seg .chip{white-space:nowrap}
+.seg .chip.on{background:var(--acc);color:#1a1408}
+.sortrow{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:13px;color:var(--mute)}
+.mv{display:block;width:100%;text-align:left;padding:12px;border-radius:10px;background:#232733;margin-top:8px;font-weight:600}
+.mv small{display:block;font-weight:400;color:var(--mute);font-size:12.5px}
 .subs .trow{padding:6px 2px}
 .subs .chk{flex-basis:18px;width:18px;height:18px}
 .edit{padding:0 2px 12px 32px;display:grid;gap:8px}
@@ -176,6 +184,11 @@ label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
   <input id="goal" type="number" inputmode="numeric" min="1" style="width:110px">
 </dialog>
 
+<dialog id="moveDlg">
+  <h2><span id="mvTitle">Move</span> <button class="btn sm" id="mvClose">Close</button></h2>
+  <div id="mvBody"></div>
+</dialog>
+
 <dialog id="settings">
   <h2>Settings</h2>
   <label for="sUrl">Worker URL</label>
@@ -226,15 +239,137 @@ function descendants(id) {
   for (let grew = true; grew; ) { grew = false; for (const t of S.tasks) if (!out.has(t.id) && out.has(t.parentId)) { out.add(t.id); grew = true; } }
   return out;
 }
+// Step order inside a project: smart (dates, then priority), priority, or custom (manual drag/buttons).
+const effKey = (t) => t.day || t.due || "9999-99-99";
+const SORTS = {
+  smart: (a, b) => effKey(a).localeCompare(effKey(b)) || a.priority - b.priority || a.order - b.order,
+  priority: (a, b) => a.priority - b.priority || effKey(a).localeCompare(effKey(b)) || a.order - b.order,
+  custom: (a, b) => a.order - b.order,
+};
+const sortMode = (p) => (p && SORTS[p.sort] ? p.sort : "smart");
+const projFor = (t) => { const pid = projectOf(t); return pid ? byId(pid) : null; };
+const stepKids = (id, p) => kids(id).sort(SORTS[sortMode(p)]);
+const projRoots = (p) => tasks().filter((t) => t.projectId === p.id && !t.parentId).sort(SORTS[sortMode(p)]);
 function projSum(p) {
   const mine = tasks().filter((t) => projectOf(t) === p.id);
-  const hasKids = new Set(mine.map((t) => t.parentId).filter(Boolean));
-  const leaves = mine.filter((t) => !hasKids.has(t.id));
+  const plan = mine.filter((t) => L(t) === "active");   // progress counts the Plan only
+  const hasKids = new Set(plan.map((t) => t.parentId).filter(Boolean));
+  const leaves = plan.filter((t) => !hasKids.has(t.id));
   const total = leaves.reduce((s, t) => s + pts(t), 0), done = leaves.filter((t) => t.done).reduce((s, t) => s + pts(t), 0);
   let next = null;
-  const walk = (list) => { for (const t of list) { if (next) return; if (t.done) continue; const k = kids(t.id); if (k.length) walk(k); else next = t; } };
-  walk(mine.filter((t) => t.projectId === p.id && !t.parentId).sort((a, b) => a.order - b.order));
-  return { mine, leaves, left: leaves.filter((t) => !t.done).length, total, done, pct: total ? Math.round((done / total) * 100) : 0, next };
+  const walk = (list) => { for (const t of list) { if (next) return; if (t.done || L(t) !== "active") continue; const k = stepKids(t.id, p).filter((x) => L(x) === "active"); if (k.length) walk(k); else next = t; } };
+  walk(projRoots(p));
+  const cnt = (l) => mine.filter((t) => !t.done && L(t) === l && !(t.parentId && L(byId(t.parentId) || {}) === l)).length;
+  return { mine, leaves, left: leaves.filter((t) => !t.done).length, total, done, pct: total ? Math.round((done / total) * 100) : 0, next,
+    someday: cnt("someday"), maybe: cnt("maybe"), doneCount: mine.filter((t) => t.done).length };
+}
+// Freeze what's on screen into custom order for every sibling group, then switch the project to custom.
+function materialize(p) {
+  if (sortMode(p) === "custom") return;
+  const n = Date.now();
+  const fix = (list) => list.forEach((t, i) => { t.order = i * 10; t.updatedAt = n; fix(stepKids(t.id, p)); });
+  fix(projRoots(p));
+  p.sort = "custom"; p.updatedAt = n;
+}
+// In a custom-ordered project, slot a new step in before the first sibling that's less urgent.
+function smartPlace(t) {
+  const p = projFor(t);
+  if (!p || sortMode(p) !== "custom") return t;
+  const sibs = tasks().filter((r) => r.id !== t.id && (t.parentId ? r.parentId === t.parentId : r.projectId === p.id && !r.parentId)).sort(SORTS.custom);
+  if (!sibs.length) { t.order = 0; return t; }
+  const i = sibs.findIndex((x) => SORTS.smart({ ...t, order: Infinity }, x) < 0);
+  t.order = i === -1 ? sibs[sibs.length - 1].order + 10 : i === 0 ? sibs[0].order - 10 : (sibs[i - 1].order + sibs[i].order) / 2;
+  return t;
+}
+// Siblings as shown on the current project tab (for ↑ ↓ ⇥ moves).
+function visibleSibs(t) {
+  const p = projFor(t), tab = S.ptab || "plan";
+  if (t.parentId) return stepKids(t.parentId, p).filter((k) => tab === "plan" ? L(k) === "active" : true);
+  return projRoots(p).filter((r) => tab === "plan" ? L(r) === "active" && !r.done : L(r) === L(t) && !r.done);
+}
+function moveStep(t, dir) {
+  const p = projFor(t); materialize(p);
+  const sibs = visibleSibs(t), i = sibs.findIndex((x) => x.id === t.id), o = sibs[i + dir];
+  if (!o) return;
+  const a = t.order; t.order = o.order; o.order = a; t.updatedAt = o.updatedAt = Date.now(); commit();
+}
+function indentStep(t) {
+  const p = projFor(t), sibs = visibleSibs(t), i = sibs.findIndex((x) => x.id === t.id), prev = sibs[i - 1];
+  if (!prev) return toast("Nothing above to nest under");
+  materialize(p);
+  const ks = kids(prev.id);
+  Object.assign(t, { parentId: prev.id, projectId: null, order: ks.length ? Math.max(...ks.map((k) => k.order)) + 10 : 0, updatedAt: Date.now() });
+  commit();
+}
+function outdentStep(t) {
+  if (!t.parentId) return;
+  const p = projFor(t), par = byId(t.parentId); materialize(p);
+  Object.assign(t, { parentId: par.parentId || null, projectId: par.parentId ? null : p.id, order: par.order + 5, updatedAt: Date.now() });
+  commit();
+}
+// Drag a row by its ≡ handle to reorder among its siblings.
+function startDrag(e, t) {
+  e.preventDefault();
+  const li = e.currentTarget.closest("li.task"), ul = li.parentElement, h = e.currentTarget;
+  li.classList.add("dragging"); document.body.style.userSelect = "none";
+  let lastY = e.clientY, scrollT = null;
+  const onMove = (ev) => {
+    lastY = ev.clientY;
+    const sibs = [...ul.children].filter((x) => x !== li && x.classList.contains("task"));
+    for (const sb of sibs) {
+      const r = sb.getBoundingClientRect();
+      if (lastY > r.top && lastY < r.bottom) { ul.insertBefore(li, lastY < r.top + r.height / 2 ? sb : sb.nextSibling); break; }
+    }
+    clearInterval(scrollT);
+    if (lastY < 90) scrollT = setInterval(() => scrollBy(0, -12), 16);
+    else if (lastY > innerHeight - 140) scrollT = setInterval(() => scrollBy(0, 12), 16);
+  };
+  const onUp = () => {
+    clearInterval(scrollT); removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp); removeEventListener("pointercancel", onUp);
+    li.classList.remove("dragging"); document.body.style.userSelect = "";
+    const p = projFor(t); materialize(p);
+    const ids = [...ul.children].filter((x) => x.classList.contains("task")).map((x) => x.dataset.id);
+    const shown = ids.map((id) => byId(id)), orders = shown.map((x) => x.order).sort((a, b) => a - b), n = Date.now();
+    shown.forEach((x, i) => { x.order = orders[i]; x.updatedAt = n; });
+    commit();
+  };
+  addEventListener("pointermove", onMove); addEventListener("pointerup", onUp); addEventListener("pointercancel", onUp);
+}
+// Move a task (with its sub-steps) into a project, out of projects, or split it into a new project.
+const mv = $("#moveDlg");
+$("#mvClose").onclick = () => mv.close();
+function openMove(t) {
+  const body = $("#mvBody"); body.innerHTML = ""; $("#mvTitle").textContent = "Move “" + t.title.slice(0, 40) + "”";
+  const cur = projectOf(t), ks = kids(t.id), n = () => Date.now();
+  const opt = (label, sub, fn) => { const b = el("button", "mv", label); if (sub) b.append(el("small", "", sub)); b.onclick = () => { fn(); mv.close(); }; body.append(b); };
+  if (cur || ks.length) opt("⤴ Turn into its own project", ks.length ? `Its ${ks.length} sub-step${ks.length === 1 ? "" : "s"} become the new project's steps` : "Starts a new project named after it", () => {
+    const np = mk({ kind: "project", title: t.title, notes: t.notes || "", due: t.due || null, sort: "smart", order: n(), points: undefined, list: undefined });
+    S.tasks.push(np);
+    if (ks.length) { ks.forEach((k) => Object.assign(k, { parentId: null, projectId: np.id, updatedAt: n() })); Object.assign(t, { deleted: true, updatedAt: n() }); }
+    else Object.assign(t, { parentId: null, projectId: np.id, updatedAt: n() });
+    S.view = "project"; S.projectId = np.id; S.ptab = "plan"; S.openId = null; commit(); toast("New project: " + np.title);
+  });
+  opt("＋ New project…", "Move it into a new project", () => {
+    const name = prompt("New project name"); if (!name || !name.trim()) return;
+    const np = mk({ kind: "project", title: name.trim(), sort: "smart", order: n(), points: undefined, list: undefined });
+    S.tasks.push(np); Object.assign(t, { parentId: null, projectId: np.id, updatedAt: n() }); commit(); toast("Moved to " + np.title);
+  });
+  projects().filter((p) => !p.done && p.id !== cur).forEach((p) => opt("🗂 " + p.title, null, () => {
+    Object.assign(t, { parentId: null, projectId: p.id, updatedAt: n() }); smartPlace(t); commit(); toast("Moved to " + p.title);
+  }));
+  if (cur) opt("☑ No project", "Make it a standalone task", () => { Object.assign(t, { parentId: null, projectId: null, updatedAt: n() }); commit(); toast("Moved to Tasks"); });
+  mv.showModal();
+}
+function openMerge(p) {
+  const body = $("#mvBody"); body.innerHTML = ""; $("#mvTitle").textContent = "Merge “" + p.title.slice(0, 40) + "” into…";
+  const others = projects().filter((x) => !x.done && x.id !== p.id);
+  if (!others.length) body.append(el("p", "hint", "No other open projects to merge into."));
+  others.forEach((o) => { const b = el("button", "mv", "🗂 " + o.title); b.onclick = () => {
+    if (!confirm(`Move all of “${p.title}” into “${o.title}” and remove “${p.title}”?`)) return;
+    const n = Date.now(); tasks().filter((t) => t.projectId === p.id).forEach((t) => { t.projectId = o.id; t.updatedAt = n; smartPlace(t); });
+    Object.assign(p, { deleted: true, updatedAt: n }); S.projectId = o.id; S.ptab = "plan"; mv.close(); commit(); toast("Merged into " + o.title);
+  }; body.append(b); });
+  mv.showModal();
 }
 
 function mk(p) {
@@ -360,7 +495,9 @@ $("#addPlain").onclick = () => {
   }
   const day = S.view === "day" ? (S.day < todayStr() ? todayStr() : S.day) : null;
   const projectId = S.view === "project" ? S.projectId : null;
-  add(lines.map((title, i) => mk({ title, order: n + i, list, day, projectId })));
+  const plist = projectId ? ({ plan: "active", someday: "someday", maybe: "maybe" }[S.ptab || "plan"] || "active") : list;
+  const made = lines.map((title, i) => mk({ title, order: n + i, list: plist, day, projectId }));
+  S.tasks.push(...made); made.forEach(smartPlace); commit();
   $("#dump").value = "";
 };
 $("#addAi").onclick = (e) => busy("dump", e.currentTarget, async () => {
@@ -422,8 +559,10 @@ function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.
 function chip(label, on, fn, cls = "") { const b = el("button", "chip " + cls + (on ? " on" : ""), label); b.onclick = fn; return b; }
 
 function row(t, sub, ctx, flat) {
-  const li = el("li", "task" + (t.done ? " done" : ""));
+  const li = el("li", "task" + (t.done ? " done" : "")); li.dataset.id = t.id;
   const r = el("div", "trow");
+  const inProj = ctx === "project", p = inProj ? projFor(t) : null;
+  if (inProj && !t.done && !flat) { const h = el("span", "handle", "≡"); h.setAttribute("aria-label", "Drag to reorder"); h.addEventListener("pointerdown", (e) => startDrag(e, t)); r.append(h); }
   const c = el("button", "chk p" + t.priority); c.setAttribute("aria-label", t.done ? "Mark not done" : "Complete"); c.onclick = () => toggle(t);
   const b = el("div", "body"); const tt = el("div", "title", t.title);
   if (ctx === "project" && S.nextId === t.id) tt.append(el("span", "nextpill", "NEXT"));
@@ -435,10 +574,10 @@ function row(t, sub, ctx, flat) {
     if (t.due) meta.append(el("span", t.due < t0 ? "late" : "", (t.due < t0 ? "Overdue · " : "Due ") + shortDay(t.due)));
     if (ctx === "day" && t.day && t.day < t0) meta.append(el("span", "late", "from " + shortDay(t.day)));
   }
-  const ks = kids(t.id); if (ks.length) meta.append(el("span", "", `${ks.filter((k) => k.done).length}/${ks.length} steps`));
+  const ks = inProj ? stepKids(t.id, p).filter((k) => (S.ptab || "plan") !== "plan" || L(k) === "active") : kids(t.id); if (ks.length) meta.append(el("span", "", `${ks.filter((k) => k.done).length}/${ks.length} steps`));
   if (t.notes) meta.append(el("span", "", "📝"));
   const pid = ctx !== "project" && projectOf(t);
-  if (pid) { const p = byId(pid); if (p) meta.append(el("span", "ptag", "🗂 " + p.title)); }
+  if (pid) { const pp = byId(pid); if (pp) meta.append(el("span", "ptag", "🗂 " + pp.title)); }
   if (ctx === "done") {
     const par = t.parentId && byId(t.parentId);
     if (par) meta.append(el("span", "", "step of " + par.title));
@@ -460,11 +599,12 @@ function row(t, sub, ctx, flat) {
     }
   }
   li.append(r);
-  if (S.openId === t.id) li.append(editor(t, sub));
+  if (S.openId === t.id) li.append(editor(t, sub, ctx));
   if (!flat && ks.length && ctx !== "done" && (!sub || ctx === "project")) { const ul = el("ul", "subs"); ks.forEach((k) => ul.append(row(k, true, ctx))); li.append(ul); }
   return li;
 }
-function editor(t, sub) {
+function editor(t, sub, ctx) {
+  const inProj = ctx === "project", inAnyProj = !!projectOf(t);
   const w = el("div", "edit"), t0 = todayStr();
   const ti = el("input"); ti.value = t.title; ti.onchange = () => ti.value.trim() && upd(t.id, { title: ti.value.trim() });
   const no = el("textarea"); no.placeholder = "Notes"; no.value = t.notes || ""; no.onchange = () => upd(t.id, { notes: no.value });
@@ -486,21 +626,29 @@ function editor(t, sub) {
   const dw = el("div"); dw.append(el("label", "", "Deadline"), du); dw.style.flex = "1 1 140px";
   const pw = el("div"); pw.append(el("label", "", "Priority"), pr); pw.style.flex = "1 1 120px";
   r.append(pw, dw);
-  if (!sub && !projectOf(t)) {
-    const ls = el("select"); Object.entries(LISTS).forEach(([v, l]) => { const o = el("option", "", l); o.value = v; ls.append(o); });
-    ls.value = L(t); ls.onchange = () => { upd(t.id, { list: ls.value, day: ls.value === "active" ? t.day : null }); S.openId = null; render(); };
+  if ((!sub || inProj) && !t.done) {
+    const ls = el("select"); Object.entries(LISTS).forEach(([v, l]) => { const o = el("option", "", v === "active" && inAnyProj ? "Plan" : l); o.value = v; ls.append(o); });
+    ls.value = L(t); ls.onchange = () => { upd(t.id, { list: ls.value, day: ls.value === "active" ? t.day : null }); S.openId = null; render(); if (inAnyProj) toast("Moved to " + (ls.value === "active" ? "Plan" : LISTS[ls.value])); };
     const lw = el("div"); lw.append(el("label", "", "List"), ls); lw.style.flex = "1 1 120px"; r.append(lw);
   }
   w.append(r);
+  if (inProj && !t.done) {
+    const mr = el("div", "chips");
+    [["↑", "Move up", () => moveStep(t, -1)], ["↓", "Move down", () => moveStep(t, 1)], ["⇥ Nest", "Nest under the step above", () => indentStep(t)]]
+      .forEach(([l, title, fn]) => { const b = chip(l, false, fn); b.title = title; mr.append(b); });
+    if (t.parentId) { const b = chip("⇤ Un-nest", false, () => outdentStep(t)); mr.append(b); }
+    w.append(mr);
+  }
   const a = el("div", "row");
-  if (!sub && !t.done) {
+  if ((!sub || inProj) && !t.done) {
     if (L(t) === "maybe") {
       if (S.ai) { const th = el("button", "btn sm", "✨ Think it through"); th.onclick = () => think(t, th); a.append(th); }
-      const go = el("button", "btn sm", "✓ Commit"); go.onclick = () => { upd(t.id, { list: "active" }); say(`Committed — now in Tasks: ${t.title}`); }; a.append(go);
+      const go = el("button", "btn sm", "✓ Commit"); go.onclick = () => { upd(t.id, { list: "active" }); say(`Committed — now in ${inAnyProj ? "the plan" : "Tasks"}: ${t.title}`); }; a.append(go);
     } else if (S.ai) { const bd = el("button", "btn sm", "✨ Break down"); bd.onclick = () => breakdown(t, bd); a.append(bd); }
   }
-  const add1 = el("button", "btn sm", "+ Step"); add1.onclick = () => { const s = prompt("Step"); if (s && s.trim()) add([mk({ title: s.trim(), parentId: t.id })]); };
+  const add1 = el("button", "btn sm", "+ Step"); add1.onclick = () => { const s = prompt("Step"); if (s && s.trim()) { const k = mk({ title: s.trim(), parentId: t.id, list: L(t) }); S.tasks.push(k); smartPlace(k); commit(); } };
   const sp = el("span"); sp.style.flex = "1";
+  if (!t.done && (inAnyProj || !sub)) { const mvb = el("button", "btn sm", "🗂 Move…"); mvb.onclick = () => openMove(t); a.append(mvb); }
   const del = el("button", "btn sm", L(t) === "maybe" && !sub ? "Drop it" : "Delete"); del.style.color = "var(--hi)"; del.onclick = () => remove(t);
   a.append(add1, sp, del);
   w.append(a);
@@ -557,10 +705,13 @@ function render() {
   const dayPool = all.filter((t) => (!t.parentId && !t.projectId) || dated(t));
   const cnt = (id, n) => { const e = $(id); e.textContent = n || ""; };
   cnt("#cToday", dayPool.filter((t) => onDay(t, t0)).length);
-  cnt("#cInbox", dayPool.filter((t) => !t.done && L(t) === "active" && (!projectOf(t) || eff(t))).length);
+  const nextSteps = projects().filter((p) => !p.done).map((p) => projSum(p).next).filter((t) => t && !eff(t));
+  cnt("#cInbox", dayPool.filter((t) => !t.done && L(t) === "active" && (!projectOf(t) || eff(t))).length + nextSteps.length);
   cnt("#cProj", projects().filter((p) => !p.done).length);
-  cnt("#cSomeday", open.filter((t) => L(t) === "someday").length);
-  cnt("#cMaybe", open.filter((t) => L(t) === "maybe").length);
+  // Free time / Maybe: standalone items plus project items (the top of each branch in that list).
+  const listPool = (l) => all.filter((t) => !t.done && L(t) === l && (projectOf(t) ? !(t.parentId && L(byId(t.parentId) || {}) === l) : !t.parentId));
+  cnt("#cSomeday", listPool("someday").length);
+  cnt("#cMaybe", listPool("maybe").length);
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === v || (proj && b.dataset.v === "projects")));
   const pc = $("#projCard"), pl = $("#projList"); pc.innerHTML = ""; pl.innerHTML = "";
   pc.style.display = proj ? "" : "none"; pl.style.display = v === "projects" ? "" : "none";
@@ -587,22 +738,29 @@ function render() {
       ["Overdue", "late", act.filter((t) => eff(t) && eff(t) < t0)],
       ["Today", "", act.filter((t) => eff(t) === t0)],
       ["Upcoming", "", act.filter((t) => eff(t) > t0).sort((a, b) => eff(a).localeCompare(eff(b)) || byPri(a, b))],
+      ["Next in projects", "", nextSteps],
       ["No date", "", act.filter((t) => !eff(t))],
     ];
-    if (!act.length) list.append(el("li", "empty", EMPTY.inbox));
+    if (!act.length && !nextSteps.length) list.append(el("li", "empty", EMPTY.inbox));
     for (const [label, cls, rows] of groups) {
       if (!rows.length) continue;
       groupLabel(list, `${label} · ${rows.length}`, cls);
-      (label === "Upcoming" ? rows : rows.sort(byPri)).forEach((t) => list.append(row(t, false, "inbox", !!projectOf(t))));
+      (label === "Upcoming" || label === "Next in projects" ? rows : rows.sort(byPri)).forEach((t) => list.append(row(t, false, "inbox", !!projectOf(t))));
     }
   } else if (v === "projects") {
     renderProjects(pl);
   } else if (proj) {
     renderProject(proj, pc, list);
   } else if (v === "someday" || v === "maybe") {
-    const rows = open.filter((t) => L(t) === v && !t.projectId).sort(byPri);
-    if (!rows.length) list.append(el("li", "empty", EMPTY[v]));
-    rows.forEach((t) => push(t, v));
+    const pool = listPool(v), solo = pool.filter((t) => !projectOf(t)).sort(byPri);
+    if (!pool.length) list.append(el("li", "empty", EMPTY[v]));
+    solo.forEach((t) => push(t, v));
+    projects().filter((p) => !p.done).sort((a, b) => a.order - b.order).forEach((p) => {
+      const rows = pool.filter((t) => projectOf(t) === p.id).sort(byPri);
+      if (!rows.length) return;
+      groupLabel(list, `🗂 ${p.title} · ${rows.length}`);
+      rows.forEach((t) => push(t, v));
+    });
   } else {
     const rows = all.filter((t) => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)).slice(0, 300);
     if (!rows.length) list.append(el("li", "empty", EMPTY.done));
@@ -624,9 +782,11 @@ function renderProjects(box) {
     const m = el("div", "meta");
     m.append(el("span", "", `${sm.pct}%`), el("span", "", sm.total ? `${sm.left} step${sm.left === 1 ? "" : "s"} left` : "No steps yet"));
     if (p.due) m.append(el("span", !p.done && p.due < todayStr() ? "late" : "", "🎯 " + shortDay(p.due)));
+    if (sm.someday) m.append(el("span", "", `☕ ${sm.someday}`));
+    if (sm.maybe) m.append(el("span", "", `🤔 ${sm.maybe}`));
     c.append(m);
     if (sm.next && !p.done) { const n = el("div", "meta"); n.append(el("span", "ptag", "Next: " + sm.next.title)); c.append(n); }
-    c.onclick = () => { S.view = "project"; S.projectId = p.id; S.openId = null; render(); scrollTo(0, 0); };
+    c.onclick = () => { S.view = "project"; S.projectId = p.id; S.ptab = "plan"; S.openId = null; render(); scrollTo(0, 0); };
     return c;
   };
   active.forEach((p) => box.append(card(p)));
@@ -641,22 +801,41 @@ function renderProject(p, card, list) {
   const dw = el("div"); const du = el("input"); du.type = "date"; du.value = p.due || ""; du.onchange = () => upd(p.id, { due: du.value || null });
   dw.append(el("label", "", "Target date"), du); dw.style.flex = "1";
   r.append(dw);
-  const a = el("div", "row");
+  const a = el("div", "row"); a.style.flexWrap = "wrap";
   if (sm.next && !p.done) {
     const nx = el("button", "btn sm", sm.next.day === todayStr() ? "☀ Next step is on Today" : "☀ Do next step today");
     nx.disabled = sm.next.day === todayStr(); nx.onclick = () => { schedule(sm.next, todayStr()); toast("Added to Today: " + sm.next.title); };
     a.append(nx);
   }
   const sp = el("span"); sp.style.flex = "1"; a.append(sp);
+  const mg = el("button", "btn sm", "Merge…"); mg.onclick = () => openMerge(p); a.append(mg);
   const fin = el("button", "btn sm", p.done ? "Reopen" : "✓ Finish");
   fin.onclick = () => { const done = !p.done; upd(p.id, { done, doneAt: done ? Date.now() : null }); if (done) toast(`Project complete! +10 XP 🏆`, true); };
   const del = el("button", "btn sm", "Delete"); del.style.color = "var(--hi)";
   del.onclick = () => { if (!confirm(`Delete “${p.title}” and all its steps?`)) return; const n = Date.now(); S.tasks.forEach((t) => { if (isTask(t) && projectOf(t) === p.id) Object.assign(t, { deleted: true, updatedAt: n }); }); upd(p.id, { deleted: true }); S.view = "projects"; render(); };
   a.append(fin, del);
-  card.append(bar, m, no, r, a, el("p", "hint", `Ask Claude: “Break down my ${p.title} project in Tasker” to fill in steps.`));
-  const roots = sm.mine.filter((t) => t.projectId === p.id && !t.parentId).sort((x, y) => x.order - y.order);
-  if (!roots.length) list.append(el("li", "empty", "No steps yet. Add them below, or ask Claude to break it down."));
-  roots.forEach((t) => list.append(row(t, false, "project")));
+  const sr = el("div", "sortrow"); sr.append(el("span", "", "Order:"));
+  [["smart", "Smart"], ["priority", "Priority"], ["custom", "Custom"]].forEach(([k, l]) => sr.append(chip(l, sortMode(p) === k, () => {
+    if (k === "custom") materialize(p); else Object.assign(p, { sort: k, updatedAt: Date.now() });
+    commit(); if (k === "custom") toast("Drag ≡ or use ↑ ↓ to reorder");
+  })));
+  const tab = S.ptab || "plan", seg = el("div", "seg");
+  [["plan", "Plan", sm.left], ["someday", "☕ Free time", sm.someday], ["maybe", "🤔 Maybe", sm.maybe], ["done", "✓ Done", sm.doneCount]]
+    .forEach(([k, l, c]) => seg.append(chip(c ? `${l} · ${c}` : l, tab === k, () => { S.ptab = k; S.openId = null; render(); })));
+  card.append(bar, m, no, r, a, sr, el("p", "hint", sortMode(p) === "smart" ? "Smart order: dated steps first, then by priority. Dragging switches to Custom." : sortMode(p) === "custom" ? "Custom order. New steps slot in where they fit best." : "Sorted by priority, then date."), seg);
+  $("#dumpCard").style.display = tab === "done" ? "none" : "";
+  $("#dump").placeholder = { plan: "Add steps, one per line", someday: "Add free-time extras for this project", maybe: "Add maybe ideas for this project" }[tab] || "";
+  if (tab === "done") {
+    const rows = sm.mine.filter((t) => t.done).sort((x, y) => (y.doneAt || 0) - (x.doneAt || 0));
+    if (!rows.length) list.append(el("li", "empty", "Nothing finished in this project yet."));
+    rows.forEach((t) => list.append(row(t, !!t.parentId, "done")));
+    return;
+  }
+  const want = tab === "plan" ? "active" : tab;
+  const roots = tab === "plan" ? projRoots(p).filter((t) => L(t) === "active" && !t.done)
+    : sm.mine.filter((t) => !t.done && L(t) === want && !(t.parentId && L(byId(t.parentId) || {}) === want)).sort(SORTS[sortMode(p)]);
+  if (!roots.length) list.append(el("li", "empty", { plan: "No steps yet. Add them above, or ask Claude to break it down.", someday: "No free-time extras for this project.", maybe: "No maybe ideas yet — park unsure features here (e.g. a cloud-cover forecast)." }[tab]));
+  roots.forEach((t) => list.append(row(t, false, "project", tab !== "plan" && !!t.parentId)));
 }
 function go(v) { S.view = v; S.openId = null; if (v === "day") S.day = todayStr(); say(""); render(); scrollTo(0, 0); }
 document.querySelectorAll("nav button").forEach((b) => (b.onclick = () => go(b.dataset.v)));
