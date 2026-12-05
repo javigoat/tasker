@@ -66,6 +66,39 @@ textarea:focus,input:focus{outline:none;border-color:var(--acc)}
 .seg .chip{white-space:nowrap}
 .seg .chip.on{background:var(--acc);color:#1a1408}
 .sortrow{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:13px;color:var(--mute)}
+.est{font-style:italic;color:#a9aec0}
+.est.late{color:var(--hi)}
+.rm{list-style:none;margin:0;padding:4px 0 0}
+.rm-month{font-size:12px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.7px;padding:14px 0 6px 34px}
+.rm-node{position:relative;padding:0 0 14px 34px}
+.rm-node::before{content:"";position:absolute;left:10px;top:4px;bottom:-4px;border-left:2px solid var(--line)}
+.rm-node.done::before{border-color:#2f6b47}
+.rm-node:last-child::before{display:none}
+.rm-dot{position:absolute;left:2px;top:2px;width:18px;height:18px;border-radius:50%;border:2px solid var(--mute);background:var(--card);display:grid;place-items:center;font-size:11px;color:#0f1115;font-weight:800}
+.rm-node.done .rm-dot{background:var(--ok);border-color:var(--ok)}
+.rm-node.next .rm-dot{background:var(--acc);border-color:var(--acc);box-shadow:0 0 0 5px rgba(217,164,91,.22)}
+.rm-node.ghost::before{border-left-style:dashed}
+.rm-node.ghost .rm-dot{border-style:dashed}
+.rm-head{display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left}
+.rm-head .t{flex:1;font-weight:600}
+.rm-node.done .rm-head .t{color:var(--mute);text-decoration:line-through;font-weight:500}
+.rm-date{flex:0 0 auto;font-size:13px;color:var(--mute);white-space:nowrap}
+.rm-sub{font-size:12.5px;color:var(--mute);margin-top:3px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.rm-mini{display:inline-block;width:60px;height:5px;border-radius:3px;background:#232733;overflow:hidden;vertical-align:middle}.rm-mini i{display:block;height:100%;background:var(--ok)}
+.rm-kids{list-style:none;margin:8px 0 0;padding:0}
+.rm-kids li{display:flex;gap:8px;align-items:baseline;padding:5px 0;font-size:14px;border-top:1px dashed var(--line)}
+.rm-kids li .t{flex:1}
+.rm-kids li.d .t{color:var(--mute);text-decoration:line-through}
+.rm-kids li .rm-date{font-size:12px}
+.rm-today{position:relative;margin:2px 0 14px 0;padding-left:34px;font-size:12px;font-weight:700;color:var(--acc)}
+.rm-today::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px dashed rgba(217,164,91,.55)}
+.rm-today span{position:relative;background:var(--card);padding:0 6px}
+.rm-end{padding:6px 0 4px 34px;position:relative;font-weight:700}
+.rm-end .rm-dot{border-color:var(--acc);background:var(--card);font-size:12px}
+.rm-end small{display:block;font-weight:500;font-size:12.5px}
+.viewseg{display:flex;background:#11141a;border:1px solid var(--line);border-radius:10px;padding:3px;margin-top:10px}
+.viewseg button{flex:1;padding:7px;border-radius:8px;font-size:14px;font-weight:600;color:var(--mute)}
+.viewseg button.on{background:#262a36;color:var(--text)}
 .mv{display:block;width:100%;text-align:left;padding:12px;border-radius:10px;background:#232733;margin-top:8px;font-weight:600}
 .mv small{display:block;font-weight:400;color:var(--mute);font-size:12.5px}
 .subs .trow{padding:6px 2px}
@@ -281,6 +314,44 @@ function smartPlace(t) {
   t.order = i === -1 ? sibs[sibs.length - 1].order + 10 : i === 0 ? sibs[0].order - 10 : (sibs[i - 1].order + sibs[i].order) / 2;
   return t;
 }
+// Estimated completion dates for Plan steps: sequence open steps in order, each taking
+// points ÷ pace. Pace = the project's recent points/week (min 5) unless set by hand.
+const daysFrom = (a, b) => Math.round((new Date(b + "T12:00") - new Date(a + "T12:00")) / 864e5);
+function projPace(p) {
+  if (p.pace > 0) return p.pace;
+  const since = Date.now() - 28 * 864e5;
+  const recent = tasks().filter((t) => t.done && (t.doneAt || 0) > since && projectOf(t) === p.id).reduce((s, t) => s + pts(t), 0);
+  return Math.max(5, Math.round(recent / 4));
+}
+function estimate(p) {
+  const t0 = todayStr(), pace = projPace(p), perDay = pace / 7, eta = new Map();
+  let cursor = 0, finish = null;
+  const visit = (t) => {
+    if (L(t) !== "active") return null;
+    const ks = stepKids(t.id, p).filter((k) => L(k) === "active"), own = t.day || t.due || null;
+    if (t.done) { eta.set(t.id, { date: dateOf(t.doneAt || t.updatedAt), kind: "done" }); ks.forEach(visit); return null; }
+    if (ks.length) {
+      let latest = null; for (const k of ks) { const d = visit(k); if (d && (!latest || d > latest)) latest = d; }
+      const d = latest && (!own || latest > own) ? latest : own || latest;
+      eta.set(t.id, { date: d, kind: own && d === own ? "fixed" : "est", late: !!(own && latest && latest > own) });
+      return d;
+    }
+    let d;
+    if (own) { d = own < t0 ? t0 : own; cursor = Math.max(cursor, daysFrom(t0, d)); eta.set(t.id, { date: own, kind: "fixed" }); }
+    else { cursor += pts(t) / perDay; d = addDays(t0, Math.max(1, Math.ceil(cursor))); eta.set(t.id, { date: d, kind: "est" }); }
+    if (!finish || d > finish) finish = d;
+    return d;
+  };
+  projRoots(p).forEach(visit);
+  return { eta, pace, finish, behind: !!(p.due && finish && finish > p.due), slip: p.due && finish ? daysFrom(p.due, finish) : 0 };
+}
+let ETA = new Map(), EST = new Map();
+function refreshEstimates() {
+  ETA = new Map(); EST = new Map();
+  projects().filter((p) => !p.done).forEach((p) => { const e = estimate(p); EST.set(p.id, e); e.eta.forEach((v, k) => ETA.set(k, v)); });
+}
+const fmtFinish = (e, p) => !e || !e.finish ? "" : `Est. finish ≈ ${shortDay(e.finish)}` + (p.due ? (e.behind ? ` · ${e.slip}d after target` : " · on track") : "");
+
 // Siblings as shown on the current project tab (for ↑ ↓ ⇥ moves).
 function visibleSibs(t) {
   const p = projFor(t), tab = S.ptab || "plan";
@@ -573,6 +644,8 @@ function row(t, sub, ctx, flat) {
     if (t.day && ctx !== "day") meta.append(el("span", t.day < t0 ? "late" : "", "📅 " + shortDay(t.day)));
     if (t.due) meta.append(el("span", t.due < t0 ? "late" : "", (t.due < t0 ? "Overdue · " : "Due ") + shortDay(t.due)));
     if (ctx === "day" && t.day && t.day < t0) meta.append(el("span", "late", "from " + shortDay(t.day)));
+    const e = ETA.get(t.id);
+    if (e && e.kind === "est" && ctx !== "day") meta.append(el("span", "est" + (e.late ? " late" : ""), "≈ " + shortDay(e.date) + (e.late ? " (past deadline)" : "")));
   }
   const ks = inProj ? stepKids(t.id, p).filter((k) => (S.ptab || "plan") !== "plan" || L(k) === "active") : kids(t.id); if (ks.length) meta.append(el("span", "", `${ks.filter((k) => k.done).length}/${ks.length} steps`));
   if (t.notes) meta.append(el("span", "", "📝"));
@@ -679,6 +752,7 @@ const EMPTY = {
 };
 function groupLabel(list, text, cls) { list.append(el("li", "group" + (cls ? " " + cls : ""), text)); }
 function render() {
+  refreshEstimates();
   const all = tasks(), top = all.filter((t) => !t.parentId), v = S.view, open = top.filter((t) => !t.done), t0 = todayStr();
   const byPri = (a, b) => a.priority - b.priority || a.order - b.order;
   const isDay = v === "day", proj = v === "project" ? byId(S.projectId) : null;
@@ -786,7 +860,9 @@ function renderProjects(box) {
     if (sm.maybe) m.append(el("span", "", `🤔 ${sm.maybe}`));
     c.append(m);
     if (sm.next && !p.done) { const n = el("div", "meta"); n.append(el("span", "ptag", "Next: " + sm.next.title)); c.append(n); }
-    c.onclick = () => { S.view = "project"; S.projectId = p.id; S.ptab = "plan"; S.openId = null; render(); scrollTo(0, 0); };
+    const e = EST.get(p.id);
+    if (e && e.finish && !p.done) { const f = el("div", "meta"); f.append(el("span", "est" + (e.behind ? " late" : ""), fmtFinish(e, p))); c.append(f); }
+    c.onclick = () => { S.view = "project"; S.projectId = p.id; S.ptab = "plan"; S.pview = "list"; S.openId = null; render(); scrollTo(0, 0); };
     return c;
   };
   active.forEach((p) => box.append(card(p)));
@@ -819,10 +895,26 @@ function renderProject(p, card, list) {
     if (k === "custom") materialize(p); else Object.assign(p, { sort: k, updatedAt: Date.now() });
     commit(); if (k === "custom") toast("Drag ≡ or use ↑ ↓ to reorder");
   })));
+  const e = EST.get(p.id), view = S.pview || "list";
+  const fr = el("div", "meta"); fr.style.marginTop = "6px";
+  if (e && e.finish) fr.append(el("span", "est" + (e.behind ? " late" : ""), fmtFinish(e, p)));
+  if (e) {
+    const pc = el("button", "", `⏱ ~${e.pace} pts/wk${p.pace ? "" : " (auto)"}`); pc.style.cssText = "color:var(--mute);font-size:12.5px;text-decoration:underline dotted";
+    pc.onclick = () => { const v = prompt("Pace for estimates, in points per week (leave empty for automatic):", p.pace || ""); if (v === null) return; const n = Math.round(+v); upd(p.id, { pace: n > 0 ? n : null }); };
+    fr.append(pc);
+  }
+  const vs = el("div", "viewseg");
+  [["list", "☰ List"], ["roadmap", "🗺 Roadmap"]].forEach(([k, l]) => { const b = el("button", view === k ? "on" : "", l); b.onclick = () => { S.pview = k; S.openId = null; render(); }; vs.append(b); });
   const tab = S.ptab || "plan", seg = el("div", "seg");
   [["plan", "Plan", sm.left], ["someday", "☕ Free time", sm.someday], ["maybe", "🤔 Maybe", sm.maybe], ["done", "✓ Done", sm.doneCount]]
     .forEach(([k, l, c]) => seg.append(chip(c ? `${l} · ${c}` : l, tab === k, () => { S.ptab = k; S.openId = null; render(); })));
-  card.append(bar, m, no, r, a, sr, el("p", "hint", sortMode(p) === "smart" ? "Smart order: dated steps first, then by priority. Dragging switches to Custom." : sortMode(p) === "custom" ? "Custom order. New steps slot in where they fit best." : "Sorted by priority, then date."), seg);
+  if (view === "roadmap") {
+    card.append(bar, m, fr, no, r, a, vs);
+    $("#dumpCard").style.display = "none";
+    renderRoadmap(p, list, e);
+    return;
+  }
+  card.append(bar, m, fr, no, r, a, vs, sr, el("p", "hint", sortMode(p) === "smart" ? "Smart order: dated steps first, then by priority. Dragging switches to Custom." : sortMode(p) === "custom" ? "Custom order. New steps slot in where they fit best." : "Sorted by priority, then date."), seg);
   $("#dumpCard").style.display = tab === "done" ? "none" : "";
   $("#dump").placeholder = { plan: "Add steps, one per line", someday: "Add free-time extras for this project", maybe: "Add maybe ideas for this project" }[tab] || "";
   if (tab === "done") {
@@ -836,6 +928,73 @@ function renderProject(p, card, list) {
     : sm.mine.filter((t) => !t.done && L(t) === want && !(t.parentId && L(byId(t.parentId) || {}) === want)).sort(SORTS[sortMode(p)]);
   if (!roots.length) list.append(el("li", "empty", { plan: "No steps yet. Add them above, or ask Claude to break it down.", someday: "No free-time extras for this project.", maybe: "No maybe ideas yet — park unsure features here (e.g. a cloud-cover forecast)." }[tab]));
   roots.forEach((t) => list.append(row(t, false, "project", tab !== "plan" && !!t.parentId)));
+}
+function renderRoadmap(p, list, e) {
+  const t0 = todayStr(), sm = projSum(p), eta = (e && e.eta) || new Map();
+  S.rmOpen = S.rmOpen || new Set();
+  const roots = projRoots(p).filter((t) => L(t) === "active");
+  if (!roots.length) { list.append(el("li", "empty", "No steps yet. Switch to List to add some, or ask Claude to break it down.")); return; }
+  const dOf = (t) => (eta.get(t.id) || {}).date || null;
+  // Done steps first (by completion), then open steps in plan order.
+  const doneR = roots.filter((t) => t.done).sort((a, b) => (a.doneAt || 0) - (b.doneAt || 0)), openR = roots.filter((t) => !t.done);
+  const wrap = el("li"); const ul = el("ul", "rm"); wrap.append(ul); list.append(wrap);
+  const monthOf = (d) => new Date(d + "T12:00").toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  let lastMonth = null, todayShown = false;
+  const month = (d) => { if (!d) return; const m = monthOf(d); if (m !== lastMonth) { ul.append(el("li", "rm-month", m)); lastMonth = m; } };
+  const todayLine = () => { if (todayShown) return; todayShown = true; const tl = el("li", "rm-today"); tl.append(el("span", "", "Today · " + new Date(t0 + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }))); ul.append(tl); };
+  const openStep = (t) => { S.pview = "list"; S.ptab = "plan"; S.openId = t.id; render(); setTimeout(() => { const li = document.querySelector(`li[data-id="${t.id}"]`); if (li) li.scrollIntoView({ block: "center", behavior: "smooth" }); }, 50); };
+  const leafCount = (t) => { const all = []; const w = (x) => { const k = kids(x.id).filter((y) => L(y) === "active"); if (!k.length) all.push(x); else k.forEach(w); }; w(t); return all; };
+  const node = (t, cls) => {
+    const d = dOf(t), info = eta.get(t.id) || {}, li = el("li", "rm-node " + cls);
+    const dot = el("span", "rm-dot", t.done ? "✓" : ""); li.append(dot);
+    const head = el("button", "rm-head");
+    head.append(el("span", "t", t.title));
+    const ds = el("span", "rm-date" + (info.kind === "est" ? " est" : "") + (info.late ? " late" : ""), d ? (info.kind === "est" ? "≈ " : info.kind === "done" ? "✓ " : "") + shortDay(d) : "");
+    head.append(ds); li.append(head);
+    const lv = leafCount(t), dn = lv.filter((x) => x.done).length, ks = stepKids(t.id, p).filter((k) => L(k) === "active");
+    const sub = el("div", "rm-sub");
+    if (cls.includes("next")) sub.append(el("span", "nextpill", "NEXT"));
+    if (ks.length) { const mini = el("span", "rm-mini"), i = el("i"); i.style.width = (lv.length ? (dn / lv.length) * 100 : 0) + "%"; mini.append(i); sub.append(mini, el("span", "", `${dn}/${lv.length} steps`)); }
+    const left = lv.filter((x) => !x.done).reduce((s, x) => s + pts(x), 0); if (left) sub.append(el("span", "pts", "⚡" + left + " left"));
+    if (ks.length) sub.append(el("span", "", S.rmOpen.has(t.id) ? "▾ hide" : "▸ show steps"));
+    li.append(sub);
+    head.onclick = () => { if (ks.length) { S.rmOpen.has(t.id) ? S.rmOpen.delete(t.id) : S.rmOpen.add(t.id); render(); } else openStep(t); };
+    sub.onclick = head.onclick;
+    if (ks.length && S.rmOpen.has(t.id)) {
+      const kl = el("ul", "rm-kids");
+      const addKids = (list, depth) => list.forEach((k) => {
+        const ki = eta.get(k.id) || {}, row = el("li", k.done ? "d" : "");
+        row.style.paddingLeft = depth * 14 + "px";
+        row.append(el("span", "", k.done ? "✓" : sm.next && sm.next.id === k.id ? "▶" : "•"), el("span", "t", k.title),
+          el("span", "rm-date" + (ki.kind === "est" ? " est" : "") + (ki.late ? " late" : ""), ki.date ? (ki.kind === "est" ? "≈ " : "") + shortDay(ki.date) : ""));
+        row.onclick = () => openStep(k); kl.append(row);
+        addKids(stepKids(k.id, p).filter((x) => L(x) === "active"), depth + 1);
+      });
+      addKids(ks, 0); li.append(kl);
+    }
+    return li;
+  };
+  doneR.forEach((t) => { month(dOf(t)); ul.append(node(t, "done")); });
+  const nextRoot = sm.next && roots.find((r) => r.id === sm.next.id || descendants(r.id).has(sm.next.id));
+  openR.forEach((t) => {
+    const d = dOf(t);
+    if (!todayShown && (!d || d >= t0)) { month(t0); todayLine(); }
+    month(d);
+    ul.append(node(t, t === nextRoot ? "next" : ""));
+  });
+  if (!todayShown) { month(t0); todayLine(); }
+  // Target flag
+  const end = el("li", "rm-end"); end.append(el("span", "rm-dot", "🎯"));
+  const label = p.due ? `Target · ${shortDay(p.due)}` : e && e.finish ? "Finish" : "Finish line";
+  end.append(document.createTextNode(label));
+  if (e && e.finish) end.append(el("small", e.behind ? "late" : "est", `Estimated ≈ ${shortDay(e.finish)}${p.due ? (e.behind ? ` · ${e.slip} days behind — speed up or move the target` : " · on track") : ""}`));
+  ul.append(end);
+  // Maybe ideas as dashed "possible" nodes
+  const maybes = sm.mine.filter((t) => !t.done && L(t) === "maybe" && !(t.parentId && L(byId(t.parentId) || {}) === "maybe"));
+  if (maybes.length) {
+    ul.append(el("li", "rm-month", "Possible additions"));
+    maybes.forEach((t) => { const li = el("li", "rm-node ghost"); li.append(el("span", "rm-dot", "")); const h = el("button", "rm-head"); h.append(el("span", "t", t.title), el("span", "rm-date", "maybe")); h.onclick = () => { S.pview = "list"; S.ptab = "maybe"; S.openId = t.id; render(); }; li.append(h); ul.append(li); });
+  }
 }
 function go(v) { S.view = v; S.openId = null; if (v === "day") S.day = todayStr(); say(""); render(); scrollTo(0, 0); }
 document.querySelectorAll("nav button").forEach((b) => (b.onclick = () => go(b.dataset.v)));

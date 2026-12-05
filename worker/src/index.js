@@ -209,7 +209,7 @@ const MCP_INSTRUCTIONS = [
   "Break down: add 3-7 small ordered steps with add_tasks using parent_id, each with points.",
   "Plan a day: list open and someday tasks, pick a realistic list (at most 7, must-dos first, free-time items only if they have spare time), call plan_day (pass date for days other than today), then explain the plan in 1-2 sentences.",
   "Think it through (maybe items): write a short brief — why, why not, effort, smallest first step, one deciding question — and save it with update_task notes (append; keep existing notes).",
-  "Projects are big multi-step goals (e.g. launch an app, get an attending job). Create one with add_project, then add its steps with add_tasks using project_id (or project with the project's name); steps can have their own steps via parent_id (any depth), e.g. Get job → Texas license → each license step. Give every step points. Leaf steps are the actionable ones. Use list_projects to see progress and next steps, and list_tasks with project_id to see a project's full tree. Mark a project done with update_project done=true (+10 XP bonus). Projects have their own Plan / Free time / Maybe: a project step's list puts it in one (e.g. an unsure Moonward feature idea = add_tasks with the project and list maybe); progress and the next step count only Plan steps. Step order follows the project's sort (smart, priority or custom); reorder with update_task after_id, nest or un-nest with parent_id. To split a step into its own project: add_project, move each of its sub-steps with update_task project_id, then delete the old step. Merge with update_project merge_into.",
+  "Projects are big multi-step goals (e.g. launch an app, get an attending job). Create one with add_project, then add its steps with add_tasks using project_id (or project with the project's name); steps can have their own steps via parent_id (any depth), e.g. Get job → Texas license → each license step. Give every step points. Leaf steps are the actionable ones. Use list_projects to see progress and next steps, and list_tasks with project_id to see a project's full tree. Mark a project done with update_project done=true (+10 XP bonus). Projects have their own Plan / Free time / Maybe: a project step's list puts it in one (e.g. an unsure Moonward feature idea = add_tasks with the project and list maybe); progress and the next step count only Plan steps. Step order follows the project's sort (smart, priority or custom); reorder with update_task after_id, nest or un-nest with parent_id. To split a step into its own project: add_project, move each of its sub-steps with update_task project_id, then delete the old step. Merge with update_project merge_into. Plan steps without a day/due get estimated dates (eta≈) from the project's pace; set day/due to pin a date.",
   "get_stats shows level, XP, streak and coins if they ask how they're doing.",
   "Keep replies short and confirm what changed.",
 ].join(" ");
@@ -272,6 +272,39 @@ function projectSummary(p, records) {
   const extras = { someday: mine.filter((t) => !t.done && L(t) === "someday").length, maybe: mine.filter((t) => !t.done && L(t) === "maybe").length };
   return { mine, kids, roots, leaves, total, done, pct: total ? Math.round((done / total) * 100) : 0, next, extras };
 }
+// Estimated completion dates for a project's Plan steps.
+// Pace (points/week) = the project's own recent pace (last 28 days), at least 5, unless set on the project.
+function addDaysStr(s, n) { const d = new Date(s + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function daysFrom(a, b) { return Math.round((new Date(b + "T12:00:00Z") - new Date(a + "T12:00:00Z")) / 864e5); }
+function projectPace(p, sum) {
+  if (p.pace > 0) return p.pace;
+  const since = Date.now() - 28 * 864e5;
+  const recent = sum.mine.filter((t) => t.done && (t.doneAt || 0) > since).reduce((s, t) => s + (t.points || 1), 0);
+  return Math.max(5, Math.round(recent / 4));
+}
+function estimateProject(p, records, env) {
+  const sum = projectSummary(p, records), today = localDate(env), pace = projectPace(p, sum), perDay = pace / 7, eta = new Map();
+  let cursor = 0, last = null;
+  const visit = (t) => {
+    if (L(t) !== "active") return null;
+    const ks = sum.kids(t.id).filter((k) => L(k) === "active"), own = t.day || t.due || null;
+    if (t.done) { const d = localDate(env, t.doneAt || t.updatedAt || Date.now()); eta.set(t.id, { date: d, kind: "done" }); ks.forEach(visit); return null; }
+    if (ks.length) {
+      let latest = null; for (const k of ks) { const d = visit(k); if (d && (!latest || d > latest)) latest = d; }
+      const d = latest && (!own || latest > own) ? latest : own || latest;
+      eta.set(t.id, { date: d, kind: own && d === own ? "fixed" : "est", late: !!(own && latest && latest > own) });
+      return d;
+    }
+    let d;
+    if (own) { d = own < today ? today : own; cursor = Math.max(cursor, daysFrom(today, d)); eta.set(t.id, { date: own, kind: "fixed" }); }
+    else { cursor += (t.points || 1) / perDay; d = addDaysStr(today, Math.max(1, Math.ceil(cursor))); eta.set(t.id, { date: d, kind: "est" }); }
+    if (!last || d > last) last = d;
+    return d;
+  };
+  sum.roots().forEach(visit);
+  return { eta, pace, finish: last, behind: !!(p.due && last && last > p.due), slip: p.due && last ? daysFrom(p.due, last) : 0 };
+}
+
 // Freeze the current displayed order into custom order values for every sibling group in a project.
 function materialize(p, records) {
   if ((p.sort || "smart") === "custom") return;
@@ -404,6 +437,7 @@ const MCP_TOOLS = [
         done: { type: "boolean" }, deleted: { type: "boolean" },
         sort: { type: "string", enum: ["smart", "priority", "custom"], description: "Step order: smart (dates then priority, default), priority, or custom (manual)" },
         merge_into: { type: "string", description: "Project id to move all this project's steps into; this project is then deleted" },
+        pace: { type: "number", description: "Points per week used to estimate dates (0 = automatic from recent progress)" },
       },
       required: ["id"],
     },
@@ -432,12 +466,14 @@ function taskLine(env, t, today, pname) {
 function fmtProjectTree(env, records, pid) {
   const p = records.find((r) => isProject(r) && r.id === pid);
   if (!p) throw new Error(`No project with id ${pid}`);
-  const sum = projectSummary(p, records), today = localDate(env), out = [];
+  const sum = projectSummary(p, records), today = localDate(env), out = [], est = estimateProject(p, records, env);
+  const etaTag = (t) => { const e = est.eta.get(t.id); return e && e.kind === "est" && !t.done ? ` | eta≈${e.date}${e.late ? " (after its deadline)" : ""}` : ""; };
   out.push(`Project: ${p.title} | id=${p.id} | sort=${p.sort || "smart"} | ${sum.pct}% of plan (${sum.done}/${sum.total} pts)${p.due ? " | due=" + p.due : ""}${p.done ? " | DONE" : ""}${p.notes ? ` | notes="${p.notes.slice(0, 200)}"` : ""}`);
-  const walk = (list, depth) => list.forEach((t) => { out.push("  ".repeat(depth + 1) + taskLine(env, t, today)); walk(sum.kids(t.id), depth + 1); });
+  const walk = (list, depth) => list.forEach((t) => { out.push("  ".repeat(depth + 1) + taskLine(env, t, today) + etaTag(t)); walk(sum.kids(t.id), depth + 1); });
   walk(sum.roots(), 0);
   if (out.length === 1) out.push("  (no steps yet)");
   if (sum.next) out.push(`Next step: ${sum.next.title} (id=${sum.next.id})`);
+  if (est.finish) out.push(`Estimated finish: ${est.finish} at ~${est.pace} pts/week${p.due ? (est.behind ? ` — ${est.slip} days after the target ${p.due}` : ` — on track for ${p.due}`) : ""}. (eta≈ dates are estimates; set day/due to fix a date, or update_project pace to change the pace.)`);
   return `Today is ${today}.\n` + out.join("\n");
 }
 function fmtTasks(env, tasks, filter = "open", date) {
@@ -472,10 +508,11 @@ async function callTool(env, name, a = {}) {
     const ps = recs.filter((r) => isProject(r) && (a.include_done || !r.done)).sort((x, y) => (x.order || 0) - (y.order || 0));
     if (!ps.length) return "No projects yet.";
     return ps.map((p) => {
-      const s = projectSummary(p, recs);
+      const s = projectSummary(p, recs), est = p.done ? null : estimateProject(p, recs, env);
       return [`${p.done ? "[x]" : "[ ]"} ${p.title}`, `id=${p.id}`, `${s.pct}% (${s.done}/${s.total} pts, ${s.leaves.filter((t) => !t.done).length} steps left)`,
         p.due && `due=${p.due}`, s.next && `next="${s.next.title}" (id=${s.next.id})`,
-        s.extras.someday && `${s.extras.someday} free-time`, s.extras.maybe && `${s.extras.maybe} maybe`].filter(Boolean).join(" | ");
+        s.extras.someday && `${s.extras.someday} free-time`, s.extras.maybe && `${s.extras.maybe} maybe`,
+        est && est.finish && `est. finish≈${est.finish}${p.due ? (est.behind ? ` (${est.slip}d behind target)` : " (on track)") : ""} at ~${est.pace} pts/wk`].filter(Boolean).join(" | ");
     }).join("\n");
   }
   if (name === "add_project") {
@@ -494,6 +531,7 @@ async function callTool(env, name, a = {}) {
       if (a.notes !== undefined) p.notes = a.notes;
       if (a.due !== undefined) p.due = okDate(a.due) ? a.due : null;
       if (SORTS[a.sort]) p.sort = a.sort;
+      if (typeof a.pace === "number" && a.pace >= 0) p.pace = a.pace || null;
       if (a.done !== undefined) { p.done = !!a.done; p.doneAt = a.done ? now : null; }
       if (a.merge_into) {
         const into = recs.find((r) => isProject(r) && r.id === a.merge_into);
