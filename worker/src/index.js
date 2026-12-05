@@ -209,7 +209,7 @@ const MCP_INSTRUCTIONS = [
   "Break down: add 3-7 small ordered steps with add_tasks using parent_id, each with points.",
   "Plan a day: list open and someday tasks, pick a realistic list (at most 7, must-dos first, free-time items only if they have spare time), call plan_day (pass date for days other than today), then explain the plan in 1-2 sentences.",
   "Think it through (maybe items): write a short brief — why, why not, effort, smallest first step, one deciding question — and save it with update_task notes (append; keep existing notes).",
-  "Projects are big multi-step goals (e.g. launch an app, get an attending job). Create one with add_project, then add its steps with add_tasks using project_id; steps can have their own steps via parent_id (any depth), e.g. Get job → Texas license → each license step. Give every step points. Leaf steps are the actionable ones. Use list_projects to see progress and next steps, and list_tasks with project_id to see a project's full tree. Mark a project done with update_project done=true (+10 XP bonus).",
+  "Projects are big multi-step goals (e.g. launch an app, get an attending job). Create one with add_project, then add its steps with add_tasks using project_id (or project with the project's name); steps can have their own steps via parent_id (any depth), e.g. Get job → Texas license → each license step. Give every step points. Leaf steps are the actionable ones. Use list_projects to see progress and next steps, and list_tasks with project_id to see a project's full tree. Mark a project done with update_project done=true (+10 XP bonus).",
   "get_stats shows level, XP, streak and coins if they ask how they're doing.",
   "Keep replies short and confirm what changed.",
 ].join(" ");
@@ -232,6 +232,16 @@ function onDay(t, date, today) {
 }
 
 const isProject = (r) => r && !r.deleted && r.kind === "project";
+// lets Claude name a project ("Launch Moonward") instead of needing its id
+function projectByName(records, name) {
+  const q = String(name || "").trim().toLowerCase(); if (!q) return null;
+  const open = records.filter((r) => isProject(r) && !r.done);
+  const hit = open.filter((p) => p.title.toLowerCase() === q);
+  const fuzzy = hit.length ? hit : open.filter((p) => p.title.toLowerCase().includes(q) || q.includes(p.title.toLowerCase()));
+  if (fuzzy.length === 1) return fuzzy[0].id;
+  if (!fuzzy.length) throw new Error(`No open project named "${name}". Call list_projects.`);
+  throw new Error(`"${name}" matches several projects: ${fuzzy.map((p) => p.title).join(", ")}. Use project_id.`);
+}
 function projectOf(t, byId) {
   let cur = t, guard = 0;
   while (cur && guard++ < 20) { if (cur.projectId) return cur.projectId; cur = cur.parentId ? byId.get(cur.parentId) : null; }
@@ -296,6 +306,7 @@ const MCP_TOOLS = [
               priority: { type: "integer", enum: [1, 2, 3] }, points: { type: "integer", enum: POINTS },
               day: { type: "string" }, due: { type: "string" }, today: { type: "boolean" },
               parent_id: { type: "string" }, project_id: { type: "string" }, list: LIST_ENUM,
+              project: { type: "string", description: "Project name, instead of project_id (e.g. \"Launch Moonward\")" },
             },
             required: ["title"],
           },
@@ -315,6 +326,7 @@ const MCP_TOOLS = [
         day: { type: "string" }, due: { type: "string" }, today: { type: "boolean" },
         done: { type: "boolean" }, list: LIST_ENUM,
         project_id: { type: "string", description: "Move a top-level task into a project (\"\" removes it)" },
+        project: { type: "string", description: "Project name, instead of project_id" },
       },
       required: ["id"],
     },
@@ -471,7 +483,7 @@ async function callTool(env, name, a = {}) {
           due: okDate(x.due) ? x.due : null,
           day: okDate(x.day) ? x.day : x.today ? today : null,
           parentId: x.parent_id || null,
-          projectId: !x.parent_id && x.project_id ? x.project_id : null,
+          projectId: x.parent_id ? null : x.project_id || (x.project ? projectByName(tasks, x.project) : null),
           list: ["active", "someday", "maybe"].includes(x.list) ? x.list : "active",
           order: Date.now() + i,
         })
@@ -492,6 +504,7 @@ async function callTool(env, name, a = {}) {
       for (const k of ["title", "notes", "priority", "list"]) if (a[k] !== undefined) t[k] = a[k];
       if (POINTS.includes(a.points)) t.points = a.points;
       if (a.project_id !== undefined) t.projectId = a.project_id || null;
+      else if (a.project !== undefined) t.projectId = a.project ? projectByName(tasks, a.project) : null;
       if (a.due !== undefined) t.due = okDate(a.due) ? a.due : null;
       if (a.today !== undefined) t.day = a.today ? today : null;
       if (a.day !== undefined) t.day = okDate(a.day) ? a.day : null;
