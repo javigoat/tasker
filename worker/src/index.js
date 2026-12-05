@@ -209,6 +209,7 @@ const MCP_INSTRUCTIONS = [
   "Break down: add 3-7 small ordered steps with add_tasks using parent_id, each with points.",
   "Plan a day: list open and someday tasks, pick a realistic list (at most 7, must-dos first, free-time items only if they have spare time), call plan_day (pass date for days other than today), then explain the plan in 1-2 sentences.",
   "Think it through (maybe items): write a short brief — why, why not, effort, smallest first step, one deciding question — and save it with update_task notes (append; keep existing notes).",
+  "Projects are big multi-step goals (e.g. launch an app, get an attending job). Create one with add_project, then add its steps with add_tasks using project_id; steps can have their own steps via parent_id (any depth), e.g. Get job → Texas license → each license step. Give every step points. Leaf steps are the actionable ones. Use list_projects to see progress and next steps, and list_tasks with project_id to see a project's full tree. Mark a project done with update_project done=true (+10 XP bonus).",
   "get_stats shows level, XP, streak and coins if they ask how they're doing.",
   "Keep replies short and confirm what changed.",
 ].join(" ");
@@ -230,10 +231,32 @@ function onDay(t, date, today) {
   return day === date || (!day && t.due === date);
 }
 
+const isProject = (r) => r && !r.deleted && r.kind === "project";
+function projectOf(t, byId) {
+  let cur = t, guard = 0;
+  while (cur && guard++ < 20) { if (cur.projectId) return cur.projectId; cur = cur.parentId ? byId.get(cur.parentId) : null; }
+  return null;
+}
+function projectSummary(p, records) {
+  const byId = new Map(records.map((r) => [r.id, r]));
+  const mine = records.filter((t) => isTask(t) && projectOf(t, byId) === p.id);
+  const hasKids = new Set(mine.map((t) => t.parentId).filter(Boolean));
+  const leaves = mine.filter((t) => !hasKids.has(t.id));
+  const total = leaves.reduce((s, t) => s + (t.points || 1), 0), done = leaves.filter((t) => t.done).reduce((s, t) => s + (t.points || 1), 0);
+  const order = (list) => list.sort((a, b) => (a.order || 0) - (b.order || 0));
+  // next step: depth-first, first open leaf
+  const kids = (id) => order(mine.filter((t) => t.parentId === id));
+  let next = null;
+  const walk = (list) => { for (const t of list) { if (next) return; if (t.done) continue; const k = kids(t.id); if (k.length) walk(k); else next = t; } };
+  walk(order(mine.filter((t) => t.projectId === p.id && !t.parentId)));
+  return { mine, kids, leaves, total, done, pct: total ? Math.round((done / total) * 100) : 0, next };
+}
+
 // Game: XP = points of completed tasks; coins = XP minus rewards redeemed.
 function gameStats(records, today, dateOf) {
   const done = records.filter((t) => isTask(t) && t.done);
-  const xp = done.reduce((s, t) => s + (t.points || 1), 0);
+  const bonus = records.filter((r) => r && !r.deleted && r.kind === "project" && r.done).length * 10;
+  const xp = done.reduce((s, t) => s + (t.points || 1), 0) + bonus;
   const spent = records.filter((r) => r && !r.deleted && r.kind === "redeem").reduce((s, r) => s + (r.cost || 0), 0);
   let level = 1, rem = xp;
   while (rem >= 20 * level) { rem -= 20 * level; level++; }
@@ -254,12 +277,13 @@ const MCP_TOOLS = [
       properties: {
         filter: { type: "string", enum: ["open", "today", "undated", "someday", "maybe", "done", "all"] },
         date: { type: "string", description: "YYYY-MM-DD" },
+        project_id: { type: "string", description: "Show this project's full step tree instead" },
       },
     },
   },
   {
     name: "add_tasks",
-    description: "Add one or more tasks. list: active (default), someday, maybe. priority 1=high 2=normal 3=low. points = effort cost 1/2/3/5. day = date they'll do it; due = deadline (YYYY-MM-DD). today=true schedules it for today. parent_id makes it a subtask.",
+    description: "Add one or more tasks. project_id adds it as a top-level step of a project; parent_id nests it under another task (any depth). list: active (default), someday, maybe. priority 1=high 2=normal 3=low. points = effort cost 1/2/3/5. day = date they'll do it; due = deadline (YYYY-MM-DD). today=true schedules it for today. parent_id makes it a subtask.",
     inputSchema: {
       type: "object",
       properties: {
@@ -271,7 +295,7 @@ const MCP_TOOLS = [
               title: { type: "string" }, notes: { type: "string" },
               priority: { type: "integer", enum: [1, 2, 3] }, points: { type: "integer", enum: POINTS },
               day: { type: "string" }, due: { type: "string" }, today: { type: "boolean" },
-              parent_id: { type: "string" }, list: LIST_ENUM,
+              parent_id: { type: "string" }, project_id: { type: "string" }, list: LIST_ENUM,
             },
             required: ["title"],
           },
@@ -290,6 +314,7 @@ const MCP_TOOLS = [
         priority: { type: "integer", enum: [1, 2, 3] }, points: { type: "integer", enum: POINTS },
         day: { type: "string" }, due: { type: "string" }, today: { type: "boolean" },
         done: { type: "boolean" }, list: LIST_ENUM,
+        project_id: { type: "string", description: "Move a top-level task into a project (\"\" removes it)" },
       },
       required: ["id"],
     },
@@ -309,12 +334,63 @@ const MCP_TOOLS = [
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
   {
+    name: "list_projects",
+    description: "List projects with id, progress (by points of finished leaf steps), deadline and the next step. include_done=true also shows finished projects.",
+    inputSchema: { type: "object", properties: { include_done: { type: "boolean" } } },
+  },
+  {
+    name: "add_project",
+    description: "Create a project (a big multi-step goal). Then add its steps with add_tasks using project_id.",
+    inputSchema: {
+      type: "object",
+      properties: { title: { type: "string" }, notes: { type: "string" }, due: { type: "string", description: "Target date YYYY-MM-DD" } },
+      required: ["title"],
+    },
+  },
+  {
+    name: "update_project",
+    description: "Edit a project: title, notes, due (\"\" clears), done=true to finish it (+10 XP), deleted=true to delete it and all its steps.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" }, title: { type: "string" }, notes: { type: "string" }, due: { type: "string" },
+        done: { type: "boolean" }, deleted: { type: "boolean" },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "get_stats",
     description: "The user's game stats: level, XP, streak, coins, points earned today.",
     inputSchema: { type: "object", properties: {} },
   },
 ];
 
+function taskLine(env, t, today, pname) {
+  return [
+    `${t.done ? "[x]" : "[ ]"} ${t.title}`,
+    `id=${t.id}`,
+    `priority=${PRI[t.priority] || "normal"}`,
+    `points=${t.points || 1}`,
+    pname && `project=${pname}`,
+    L(t) !== "active" && `list=${L(t)}`,
+    (t.day || t.today) && `day=${t.day || today}`,
+    t.due && `due=${t.due}`,
+    t.done && t.doneAt && `done_on=${localDate(env, t.doneAt)}`,
+    t.notes && `notes="${t.notes.slice(0, 200)}"`,
+  ].filter(Boolean).join(" | ");
+}
+function fmtProjectTree(env, records, pid) {
+  const p = records.find((r) => isProject(r) && r.id === pid);
+  if (!p) throw new Error(`No project with id ${pid}`);
+  const sum = projectSummary(p, records), today = localDate(env), out = [];
+  out.push(`Project: ${p.title} | id=${p.id} | ${sum.pct}% (${sum.done}/${sum.total} pts)${p.due ? " | due=" + p.due : ""}${p.done ? " | DONE" : ""}${p.notes ? ` | notes="${p.notes.slice(0, 200)}"` : ""}`);
+  const walk = (list, depth) => list.forEach((t) => { out.push("  ".repeat(depth + 1) + taskLine(env, t, today)); walk(sum.kids(t.id), depth + 1); });
+  walk(sum.mine.filter((t) => t.projectId === p.id && !t.parentId).sort((a, b) => (a.order || 0) - (b.order || 0)), 0);
+  if (out.length === 1) out.push("  (no steps yet)");
+  if (sum.next) out.push(`Next step: ${sum.next.title} (id=${sum.next.id})`);
+  return `Today is ${today}.\n` + out.join("\n");
+}
 function fmtTasks(env, tasks, filter = "open", date) {
   const today = localDate(env);
   const live = tasks.filter(isTask);
@@ -331,27 +407,54 @@ function fmtTasks(env, tasks, filter = "open", date) {
       }[filter] || ((t) => !t.done && L(t) === "active"));
   const rows = live.filter(pick).sort((a, b) => (a.order || 0) - (b.order || 0));
   if (!rows.length) return `No tasks for ${okDate(date) ? date : filter}. (Today is ${today}.)`;
-  return `Today is ${today}.\n` + rows
-    .map((t) =>
-      [
-        `${t.done ? "[x]" : "[ ]"} ${t.title}`,
-        `id=${t.id}`,
-        `priority=${PRI[t.priority] || "normal"}`,
-        `points=${t.points || 1}`,
-        L(t) !== "active" && `list=${L(t)}`,
-        (t.day || t.today) && `day=${t.day || today}`,
-        t.due && `due=${t.due}`,
-        t.parentId && `subtask_of=${t.parentId}`,
-        t.done && t.doneAt && `done_on=${localDate(env, t.doneAt)}`,
-        t.notes && `notes="${t.notes.slice(0, 200)}"`,
-      ].filter(Boolean).join(" | ")
-    )
-    .join("\n");
+  const byId = new Map(tasks.map((r) => [r.id, r]));
+  const pname = (t) => { const pid = projectOf(t, byId); return pid && byId.get(pid)?.title; };
+  return `Today is ${today}.\n` + rows.map((t) => taskLine(env, t, today, pname(t)) + (t.parentId ? ` | subtask_of=${t.parentId}` : "")).join("\n");
 }
 
 async function callTool(env, name, a = {}) {
   const today = localDate(env);
-  if (name === "list_tasks") return fmtTasks(env, (await load(env)).tasks, a.filter, a.date);
+  if (name === "list_tasks") {
+    const recs = (await load(env)).tasks;
+    return a.project_id ? fmtProjectTree(env, recs, a.project_id) : fmtTasks(env, recs, a.filter, a.date);
+  }
+  if (name === "list_projects") {
+    const recs = (await load(env)).tasks;
+    const ps = recs.filter((r) => isProject(r) && (a.include_done || !r.done)).sort((x, y) => (x.order || 0) - (y.order || 0));
+    if (!ps.length) return "No projects yet.";
+    return ps.map((p) => {
+      const s = projectSummary(p, recs);
+      return [`${p.done ? "[x]" : "[ ]"} ${p.title}`, `id=${p.id}`, `${s.pct}% (${s.done}/${s.total} pts, ${s.leaves.filter((t) => !t.done).length} steps left)`,
+        p.due && `due=${p.due}`, s.next && `next="${s.next.title}" (id=${s.next.id})`].filter(Boolean).join(" | ");
+    }).join("\n");
+  }
+  if (name === "add_project") {
+    return mutate(env, (recs) => {
+      const p = newTask({ kind: "project", title: String(a.title || "").slice(0, 200), notes: String(a.notes || ""), due: okDate(a.due) ? a.due : null, points: undefined, list: undefined, day: undefined });
+      recs.push(p);
+      return `Created project: ${p.title} (id=${p.id}). Add steps with add_tasks using project_id.`;
+    });
+  }
+  if (name === "update_project") {
+    return mutate(env, (recs) => {
+      const p = recs.find((r) => isProject(r) && r.id === a.id);
+      if (!p) throw new Error(`No project with id ${a.id}`);
+      const now = Date.now();
+      if (a.title !== undefined) p.title = a.title;
+      if (a.notes !== undefined) p.notes = a.notes;
+      if (a.due !== undefined) p.due = okDate(a.due) ? a.due : null;
+      if (a.done !== undefined) { p.done = !!a.done; p.doneAt = a.done ? now : null; }
+      if (a.deleted) {
+        const byId = new Map(recs.map((r) => [r.id, r]));
+        let n = 0;
+        for (const t of recs) if (isTask(t) && projectOf(t, byId) === p.id) { t.deleted = true; t.updatedAt = now; n++; }
+        p.deleted = true; p.updatedAt = now;
+        return `Deleted project ${p.title} and ${n} step(s).`;
+      }
+      p.updatedAt = now;
+      return `Updated project: ${p.title}${p.done ? " (done, +10 XP bonus)" : ""}`;
+    });
+  }
   if (name === "get_stats") {
     const s = gameStats((await load(env)).tasks, today, (ts) => localDate(env, ts));
     return `Level ${s.level} (${s.levelProgress}/${s.levelNeeds} XP to next) | total XP ${s.xp} | coins ${s.coins} | streak ${s.streak} day(s) | ${s.todayPts} points today`;
@@ -368,11 +471,16 @@ async function callTool(env, name, a = {}) {
           due: okDate(x.due) ? x.due : null,
           day: okDate(x.day) ? x.day : x.today ? today : null,
           parentId: x.parent_id || null,
+          projectId: !x.parent_id && x.project_id ? x.project_id : null,
           list: ["active", "someday", "maybe"].includes(x.list) ? x.list : "active",
           order: Date.now() + i,
         })
       );
       for (const t of added) if (t.day) t.list = "active";
+      for (const t of added) {
+        if (t.projectId && !tasks.some((r) => isProject(r) && r.id === t.projectId)) throw new Error(`No project with id ${t.projectId}. Call list_projects.`);
+        if (t.parentId && !tasks.some((r) => isTask(r) && r.id === t.parentId)) throw new Error(`No task with id ${t.parentId} to nest under.`);
+      }
       tasks.push(...added);
       return "Added:\n" + added.map((t) => `${t.title} (id=${t.id}, ${t.points} pt${t.points > 1 ? "s" : ""}${t.day ? ", day " + t.day : ""})`).join("\n");
     });
@@ -383,6 +491,7 @@ async function callTool(env, name, a = {}) {
       if (!t) throw new Error(`No task with id ${a.id}`);
       for (const k of ["title", "notes", "priority", "list"]) if (a[k] !== undefined) t[k] = a[k];
       if (POINTS.includes(a.points)) t.points = a.points;
+      if (a.project_id !== undefined) t.projectId = a.project_id || null;
       if (a.due !== undefined) t.due = okDate(a.due) ? a.due : null;
       if (a.today !== undefined) t.day = a.today ? today : null;
       if (a.day !== undefined) t.day = okDate(a.day) ? a.day : null;
@@ -413,7 +522,7 @@ async function callTool(env, name, a = {}) {
   if (name === "delete_task") {
     return mutate(env, (tasks) => {
       const ids = new Set([a.id]);
-      for (const t of tasks) if (ids.has(t.parentId)) ids.add(t.id);
+      for (let grew = true; grew; ) { grew = false; for (const t of tasks) if (!ids.has(t.id) && ids.has(t.parentId)) { ids.add(t.id); grew = true; } }
       let n = 0;
       for (const t of tasks) if (ids.has(t.id) && !t.deleted) { t.deleted = true; t.updatedAt = Date.now(); n++; }
       if (!n) throw new Error(`No task with id ${a.id}`);

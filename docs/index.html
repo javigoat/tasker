@@ -53,6 +53,13 @@ textarea:focus,input:focus{outline:none;border-color:var(--acc)}
 .quick{flex:0 0 auto;color:var(--mute);font-size:17px;line-height:1;padding:2px 4px}
 .quick.on{color:var(--acc)}
 .subs{list-style:none;margin:0 0 6px 32px;padding:0}
+.subs .subs{margin-left:22px;border-left:1px solid var(--line);padding-left:6px}
+.proj{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.proj h3{margin:0 0 2px;font-size:16.5px}
+.proj .meta{margin-top:4px}
+.pbar{height:7px;border-radius:4px;background:#232733;overflow:hidden;margin:8px 0 4px}.pbar i{display:block;height:100%;background:var(--ok);border-radius:4px}
+.nextpill{display:inline-block;font-size:11px;font-weight:700;color:#1a1408;background:var(--acc);border-radius:6px;padding:0 6px;margin-left:6px;vertical-align:2px}
+.ptag{color:var(--acc)}
 .subs .trow{padding:6px 2px}
 .subs .chk{flex-basis:18px;width:18px;height:18px}
 .edit{padding:0 2px 12px 32px;display:grid;gap:8px}
@@ -79,9 +86,12 @@ textarea:focus,input:focus{outline:none;border-color:var(--acc)}
 .gside{flex:0 0 auto;text-align:right;font-size:14px;font-weight:700;line-height:1.5}
 .stats{display:flex;gap:10px;margin-bottom:12px}.stats div{flex:1;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}.stats b{display:block;font-size:22px}.stats span{font-size:12px;color:var(--mute)}
 nav{position:fixed;left:0;right:0;bottom:0;background:rgba(15,17,21,.94);backdrop-filter:blur(10px);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
-nav button{flex:1 1 0;max-width:130px;padding:11px 0 13px;color:var(--mute);font-size:13px;font-weight:600;white-space:nowrap}
+nav button{flex:1 1 0;max-width:110px;padding:7px 0 9px;color:var(--mute);font-size:11px;font-weight:600;white-space:nowrap;position:relative;display:flex;flex-direction:column;align-items:center;gap:1px}
+nav button i{font-style:normal;font-size:19px;line-height:1.2;filter:grayscale(1);opacity:.7}
+nav button.on i{filter:none;opacity:1}
 nav button.on{color:var(--acc)}
-nav b{display:inline-block;min-width:16px;padding:0 4px;margin-left:3px;border-radius:9px;background:var(--line);font-size:11.5px;color:var(--text)}
+nav b{position:absolute;top:3px;left:calc(50% + 6px);min-width:16px;padding:0 4px;border-radius:9px;background:var(--line);font-size:10.5px;color:var(--text);line-height:16px}
+nav b:empty,nav b.zero{display:none}
 dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:16px;width:min(92vw,460px);max-height:86vh;padding:18px}
 dialog::backdrop{background:rgba(0,0,0,.6)}
 dialog h2{margin:0 0 12px;font-size:18px;display:flex;justify-content:space-between;align-items:center}
@@ -101,6 +111,7 @@ label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
 <main>
   <header>
     <div class="daynav" id="daynav">
+      <button class="icon" id="back" aria-label="Back to projects">‹</button>
       <button class="icon" id="prevDay" aria-label="Previous day">‹</button>
       <h1 id="hdr"><span id="ttl">Today</span><small id="sub"></small></h1>
       <button class="icon" id="nextDay" aria-label="Next day">›</button>
@@ -118,6 +129,9 @@ label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
   <p class="intro" id="intro"></p>
   <div id="msg"></div>
   <div class="stats" id="stats"></div>
+
+  <section class="card" id="projCard"></section>
+  <div id="projList"></div>
 
   <section class="card" id="dumpCard">
     <textarea id="dump"></textarea>
@@ -139,11 +153,12 @@ label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
 </main>
 
 <nav>
-  <button data-v="day" class="on">Day<b id="cToday">0</b></button>
-  <button data-v="inbox">Tasks<b id="cInbox">0</b></button>
-  <button data-v="someday">Free time<b id="cSomeday">0</b></button>
-  <button data-v="maybe">Maybe<b id="cMaybe">0</b></button>
-  <button data-v="done">Done</button>
+  <button data-v="day" class="on"><i>📅</i>Day<b id="cToday"></b></button>
+  <button data-v="inbox"><i>☑️</i>Tasks<b id="cInbox"></b></button>
+  <button data-v="projects"><i>🗂️</i>Projects<b id="cProj"></b></button>
+  <button data-v="someday"><i>☕</i>Free time<b id="cSomeday"></b></button>
+  <button data-v="maybe"><i>🤔</i>Maybe<b id="cMaybe"></b></button>
+  <button data-v="done"><i>✅</i>Done</button>
 </nav>
 
 <div class="toast" id="toast"></div>
@@ -200,6 +215,27 @@ const byId = (id) => S.tasks.find((t) => t.id === id);
 const kids = (id) => tasks().filter((t) => t.parentId === id).sort((a, b) => a.order - b.order);
 const pts = (t) => t.points || 1;
 const goal = () => Math.max(1, +localStorage.getItem(GOAL) || 8);
+const projects = () => recs("project");
+function projectOf(t) {
+  let cur = t, g = 0;
+  while (cur && g++ < 20) { if (cur.projectId) return cur.projectId; cur = cur.parentId ? byId(cur.parentId) : null; }
+  return null;
+}
+function descendants(id) {
+  const out = new Set([id]);
+  for (let grew = true; grew; ) { grew = false; for (const t of S.tasks) if (!out.has(t.id) && out.has(t.parentId)) { out.add(t.id); grew = true; } }
+  return out;
+}
+function projSum(p) {
+  const mine = tasks().filter((t) => projectOf(t) === p.id);
+  const hasKids = new Set(mine.map((t) => t.parentId).filter(Boolean));
+  const leaves = mine.filter((t) => !hasKids.has(t.id));
+  const total = leaves.reduce((s, t) => s + pts(t), 0), done = leaves.filter((t) => t.done).reduce((s, t) => s + pts(t), 0);
+  let next = null;
+  const walk = (list) => { for (const t of list) { if (next) return; if (t.done) continue; const k = kids(t.id); if (k.length) walk(k); else next = t; } };
+  walk(mine.filter((t) => t.projectId === p.id && !t.parentId).sort((a, b) => a.order - b.order));
+  return { mine, leaves, left: leaves.filter((t) => !t.done).length, total, done, pct: total ? Math.round((done / total) * 100) : 0, next };
+}
 
 function mk(p) {
   const n = Date.now();
@@ -259,7 +295,7 @@ setInterval(() => { if (!document.hidden) pull(); }, 60000);
 // ---------- game ----------
 function stats() {
   const done = tasks().filter((t) => t.done);
-  const xp = done.reduce((s, t) => s + pts(t), 0);
+  const xp = done.reduce((s, t) => s + pts(t), 0) + projects().filter((p) => p.done).length * 10;
   const spent = recs("redeem").reduce((s, r) => s + (r.cost || 0), 0);
   let level = 1, rem = xp;
   while (rem >= 20 * level) { rem -= 20 * level; level++; }
@@ -318,8 +354,13 @@ $("#addPlain").onclick = () => {
   const lines = $("#dump").value.split("\n").map((s) => s.replace(/^[-*•\s\d.)]+/, "").trim()).filter(Boolean);
   if (!lines.length) return;
   const n = Date.now(), list = S.view === "someday" || S.view === "maybe" ? S.view : "active";
+  if (S.view === "projects") {
+    add(lines.map((title, i) => mk({ kind: "project", title, order: n + i, points: undefined, list: undefined })));
+    $("#dump").value = ""; return;
+  }
   const day = S.view === "day" ? (S.day < todayStr() ? todayStr() : S.day) : null;
-  add(lines.map((title, i) => mk({ title, order: n + i, list, day })));
+  const projectId = S.view === "project" ? S.projectId : null;
+  add(lines.map((title, i) => mk({ title, order: n + i, list, day, projectId })));
   $("#dump").value = "";
 };
 $("#addAi").onclick = (e) => busy("dump", e.currentTarget, async () => {
@@ -370,7 +411,7 @@ function toggle(t) {
   }
 }
 function remove(t) {
-  const n = Date.now(), ids = new Set([t.id, ...kids(t.id).map((k) => k.id)]);
+  const n = Date.now(), ids = descendants(t.id);
   S.tasks.forEach((x) => { if (ids.has(x.id)) Object.assign(x, { deleted: true, updatedAt: n }); });
   S.openId = null; commit();
 }
@@ -380,11 +421,13 @@ function schedule(t, day) { upd(t.id, { day, list: day ? "active" : L(t) }); }
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 function chip(label, on, fn, cls = "") { const b = el("button", "chip " + cls + (on ? " on" : ""), label); b.onclick = fn; return b; }
 
-function row(t, sub, ctx) {
+function row(t, sub, ctx, flat) {
   const li = el("li", "task" + (t.done ? " done" : ""));
   const r = el("div", "trow");
   const c = el("button", "chk p" + t.priority); c.setAttribute("aria-label", t.done ? "Mark not done" : "Complete"); c.onclick = () => toggle(t);
-  const b = el("div", "body"); b.append(el("div", "title", t.title));
+  const b = el("div", "body"); const tt = el("div", "title", t.title);
+  if (ctx === "project" && S.nextId === t.id) tt.append(el("span", "nextpill", "NEXT"));
+  b.append(tt);
   const meta = el("div", "meta"), t0 = todayStr();
   meta.append(el("span", "pts", "⚡" + pts(t)));
   if (!t.done) {
@@ -394,6 +437,8 @@ function row(t, sub, ctx) {
   }
   const ks = kids(t.id); if (ks.length) meta.append(el("span", "", `${ks.filter((k) => k.done).length}/${ks.length} steps`));
   if (t.notes) meta.append(el("span", "", "📝"));
+  const pid = ctx !== "project" && projectOf(t);
+  if (pid) { const p = byId(pid); if (p) meta.append(el("span", "ptag", "🗂 " + p.title)); }
   if (ctx === "done") {
     const par = t.parentId && byId(t.parentId);
     if (par) meta.append(el("span", "", "step of " + par.title));
@@ -403,7 +448,7 @@ function row(t, sub, ctx) {
   b.append(meta);
   b.onclick = () => { S.openId = S.openId === t.id ? null : t.id; render(); };
   r.append(c, b);
-  if (!sub && !t.done) {
+  if ((!sub || ctx === "project") && !t.done) {
     if (ctx === "day") {
       const q = el("button", "quick", "⏭"); q.title = "Push to next day"; q.setAttribute("aria-label", "Push to next day");
       q.onclick = () => { const nd = addDays(S.day < t0 ? t0 : S.day, 1); schedule(t, nd); toast("Moved to " + dayName(nd)); };
@@ -416,7 +461,7 @@ function row(t, sub, ctx) {
   }
   li.append(r);
   if (S.openId === t.id) li.append(editor(t, sub));
-  if (!sub && ks.length && ctx !== "done") { const ul = el("ul", "subs"); ks.forEach((k) => ul.append(row(k, true, ctx))); li.append(ul); }
+  if (!flat && ks.length && ctx !== "done" && (!sub || ctx === "project")) { const ul = el("ul", "subs"); ks.forEach((k) => ul.append(row(k, true, ctx))); li.append(ul); }
   return li;
 }
 function editor(t, sub) {
@@ -441,7 +486,7 @@ function editor(t, sub) {
   const dw = el("div"); dw.append(el("label", "", "Deadline"), du); dw.style.flex = "1 1 140px";
   const pw = el("div"); pw.append(el("label", "", "Priority"), pr); pw.style.flex = "1 1 120px";
   r.append(pw, dw);
-  if (!sub) {
+  if (!sub && !projectOf(t)) {
     const ls = el("select"); Object.entries(LISTS).forEach(([v, l]) => { const o = el("option", "", l); o.value = v; ls.append(o); });
     ls.value = L(t); ls.onchange = () => { upd(t.id, { list: ls.value, day: ls.value === "active" ? t.day : null }); S.openId = null; render(); };
     const lw = el("div"); lw.append(el("label", "", "List"), ls); lw.style.flex = "1 1 120px"; r.append(lw);
@@ -454,7 +499,7 @@ function editor(t, sub) {
       const go = el("button", "btn sm", "✓ Commit"); go.onclick = () => { upd(t.id, { list: "active" }); say(`Committed — now in Tasks: ${t.title}`); }; a.append(go);
     } else if (S.ai) { const bd = el("button", "btn sm", "✨ Break down"); bd.onclick = () => breakdown(t, bd); a.append(bd); }
   }
-  const add1 = el("button", "btn sm", "+ Step"); add1.onclick = () => { const s = prompt("Step"); if (s && s.trim()) add([mk({ title: s.trim(), parentId: sub ? t.parentId : t.id })]); };
+  const add1 = el("button", "btn sm", "+ Step"); add1.onclick = () => { const s = prompt("Step"); if (s && s.trim()) add([mk({ title: s.trim(), parentId: t.id })]); };
   const sp = el("span"); sp.style.flex = "1";
   const del = el("button", "btn sm", L(t) === "maybe" && !sub ? "Drop it" : "Delete"); del.style.color = "var(--hi)"; del.onclick = () => remove(t);
   a.append(add1, sp, del);
@@ -472,10 +517,11 @@ function renderGame() {
   const side = el("div", "gside"); side.append(el("div", "", "🔥 " + s.streak), el("div", "", "🪙 " + s.coins));
   g.append(lv, mid, side);
 }
-const TITLES = { inbox: "Tasks", someday: "Free time", maybe: "Maybe", done: "Done" };
+const TITLES = { inbox: "Tasks", projects: "Projects", someday: "Free time", maybe: "Maybe", done: "Done" };
 const INTROS = {
   someday: "Take-it-or-leave-it stuff for spare time. Tap ☀ to pull one into today.",
   maybe: "Ideas you're not sure you want to do. Parked so they stop taking headspace. Open one to think it through, commit, or drop it.",
+  projects: "Big goals made of steps. Steps can have their own steps. Finish a project for +10 XP.",
 };
 const EMPTY = {
   inbox: "No open tasks. Nice.",
@@ -487,10 +533,12 @@ function groupLabel(list, text, cls) { list.append(el("li", "group" + (cls ? " "
 function render() {
   const all = tasks(), top = all.filter((t) => !t.parentId), v = S.view, open = top.filter((t) => !t.done), t0 = todayStr();
   const byPri = (a, b) => a.priority - b.priority || a.order - b.order;
-  const isDay = v === "day";
+  const isDay = v === "day", proj = v === "project" ? byId(S.projectId) : null;
+  if (v === "project" && (!proj || proj.deleted)) { S.view = "projects"; return render(); }
   $("#prevDay").style.display = $("#nextDay").style.display = isDay ? "" : "none";
+  $("#back").style.display = proj ? "" : "none";
   $("#jump").style.display = isDay && S.day !== t0 ? "" : "none";
-  $("#ttl").textContent = isDay ? dayName(S.day) : TITLES[v];
+  $("#ttl").textContent = isDay ? dayName(S.day) : proj ? proj.title : TITLES[v];
   $("#sub").textContent = new Date((isDay ? S.day : t0) + "T12:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   $("#intro").textContent = INTROS[v] || ""; $("#intro").style.display = INTROS[v] ? "" : "none";
   $("#game").style.display = (isDay && S.day === t0) || v === "done" ? "" : "none";
@@ -502,13 +550,21 @@ function render() {
   $("#dumpCard").style.display = v === "done" || (isDay && S.day < t0) ? "none" : "";
   $("#addAi").style.display = S.ai ? "" : "none";
   $("#aiHint").style.display = S.ai ? "none" : "";
-  $("#dump").placeholder = v === "someday" ? "Add free-time stuff, one per line" : v === "maybe" ? "Add ideas you're unsure about, one per line"
+  $("#dump").placeholder = v === "projects" ? "New project (e.g. Launch Moonward), one per line" : proj ? "Add steps, one per line" : v === "someday" ? "Add free-time stuff, one per line" : v === "maybe" ? "Add ideas you're unsure about, one per line"
     : isDay ? `Add tasks for ${dayName(S.day).toLowerCase() === "today" ? "today" : dayName(S.day)}, one per line` : "Brain dump — one task per line";
-  $("#cToday").textContent = top.filter((t) => onDay(t, t0)).length;
-  $("#cInbox").textContent = open.filter((t) => L(t) === "active").length;
-  $("#cSomeday").textContent = open.filter((t) => L(t) === "someday").length;
-  $("#cMaybe").textContent = open.filter((t) => L(t) === "maybe").length;
-  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+  // Day/Tasks show regular top-level tasks plus any dated project step (flat).
+  const dated = (t) => projectOf(t) && !t.done && eff(t) && kids(t.id).every((k) => k.done);
+  const dayPool = all.filter((t) => (!t.parentId && !t.projectId) || dated(t));
+  const cnt = (id, n) => { const e = $(id); e.textContent = n || ""; };
+  cnt("#cToday", dayPool.filter((t) => onDay(t, t0)).length);
+  cnt("#cInbox", dayPool.filter((t) => !t.done && L(t) === "active" && (!projectOf(t) || eff(t))).length);
+  cnt("#cProj", projects().filter((p) => !p.done).length);
+  cnt("#cSomeday", open.filter((t) => L(t) === "someday").length);
+  cnt("#cMaybe", open.filter((t) => L(t) === "maybe").length);
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === v || (proj && b.dataset.v === "projects")));
+  const pc = $("#projCard"), pl = $("#projList"); pc.innerHTML = ""; pl.innerHTML = "";
+  pc.style.display = proj ? "" : "none"; pl.style.display = v === "projects" ? "" : "none";
+  $("#list").parentElement.style.display = v === "projects" ? "none" : "";
 
   const st = $("#stats"); st.innerHTML = ""; st.style.display = v === "done" ? "" : "none";
   const s = stats();
@@ -517,16 +573,16 @@ function render() {
   const list = $("#list"); list.innerHTML = "";
   const push = (t, ctx) => list.append(row(t, ctx === "done" && !!t.parentId, ctx));
   if (isDay) {
-    const openRows = top.filter((t) => onDay(t, S.day)).sort((a, b) => (a.day ? 0 : 1) - (b.day ? 0 : 1) || a.order - b.order);
+    const openRows = dayPool.filter((t) => onDay(t, S.day)).sort((a, b) => (a.day ? 0 : 1) - (b.day ? 0 : 1) || a.order - b.order);
     const doneRows = all.filter((t) => t.done && t.doneAt && dateOf(t.doneAt) === S.day).sort((a, b) => b.doneAt - a.doneAt);
     if (!openRows.length && !doneRows.length) list.append(el("li", "empty",
       S.day < t0 ? "Nothing was completed this day." : S.day === t0 ? "Nothing on today. Tap ☀ on tasks to pull them in, or ask Claude to plan your day." : "Nothing planned yet. Add tasks above, or set “Do on” for any task."));
     if (S.day < t0 && doneRows.length) groupLabel(list, `Completed · ⚡${s.ptsOn(S.day)}`);
-    openRows.forEach((t) => push(t, "day"));
+    openRows.forEach((t) => list.append(row(t, false, "day", !!projectOf(t))));
     if (S.day >= t0 && doneRows.length) groupLabel(list, `Done ${S.day === t0 ? "today" : ""} · ⚡${s.ptsOn(S.day)}`);
     doneRows.forEach((t) => push(t, "done"));
   } else if (v === "inbox") {
-    const act = open.filter((t) => L(t) === "active");
+    const act = dayPool.filter((t) => !t.done && L(t) === "active" && (!projectOf(t) || eff(t)));
     const groups = [
       ["Overdue", "late", act.filter((t) => eff(t) && eff(t) < t0)],
       ["Today", "", act.filter((t) => eff(t) === t0)],
@@ -537,10 +593,14 @@ function render() {
     for (const [label, cls, rows] of groups) {
       if (!rows.length) continue;
       groupLabel(list, `${label} · ${rows.length}`, cls);
-      (label === "Upcoming" ? rows : rows.sort(byPri)).forEach((t) => push(t, "inbox"));
+      (label === "Upcoming" ? rows : rows.sort(byPri)).forEach((t) => list.append(row(t, false, "inbox", !!projectOf(t))));
     }
+  } else if (v === "projects") {
+    renderProjects(pl);
+  } else if (proj) {
+    renderProject(proj, pc, list);
   } else if (v === "someday" || v === "maybe") {
-    const rows = open.filter((t) => L(t) === v).sort(byPri);
+    const rows = open.filter((t) => L(t) === v && !t.projectId).sort(byPri);
     if (!rows.length) list.append(el("li", "empty", EMPTY[v]));
     rows.forEach((t) => push(t, v));
   } else {
@@ -554,8 +614,53 @@ function render() {
     });
   }
 }
+function renderProjects(box) {
+  const ps = projects().sort((a, b) => a.order - b.order), active = ps.filter((p) => !p.done), fin = ps.filter((p) => p.done);
+  if (!ps.length) box.append(el("p", "empty", "No projects yet. Add one above, or ask Claude: “Make a Tasker project for launching Moonward and break it down.”"));
+  const card = (p) => {
+    const sm = projSum(p), c = el("button", "proj");
+    c.append(el("h3", "", (p.done ? "✅ " : "") + p.title));
+    const bar = el("div", "pbar"), i = el("i"); i.style.width = sm.pct + "%"; bar.append(i); c.append(bar);
+    const m = el("div", "meta");
+    m.append(el("span", "", `${sm.pct}%`), el("span", "", sm.total ? `${sm.left} step${sm.left === 1 ? "" : "s"} left` : "No steps yet"));
+    if (p.due) m.append(el("span", !p.done && p.due < todayStr() ? "late" : "", "🎯 " + shortDay(p.due)));
+    c.append(m);
+    if (sm.next && !p.done) { const n = el("div", "meta"); n.append(el("span", "ptag", "Next: " + sm.next.title)); c.append(n); }
+    c.onclick = () => { S.view = "project"; S.projectId = p.id; S.openId = null; render(); scrollTo(0, 0); };
+    return c;
+  };
+  active.forEach((p) => box.append(card(p)));
+  if (fin.length) { box.append(el("p", "group", `Completed · ${fin.length}`)); fin.forEach((p) => box.append(card(p))); }
+}
+function renderProject(p, card, list) {
+  const sm = projSum(p); S.nextId = sm.next && sm.next.id;
+  const bar = el("div", "pbar"), i = el("i"); i.style.width = sm.pct + "%"; bar.append(i);
+  const m = el("div", "meta"); m.append(el("span", "", `${sm.pct}% · ${sm.done}/${sm.total} pts`), el("span", "", `${sm.left} step${sm.left === 1 ? "" : "s"} left`));
+  const no = el("textarea"); no.placeholder = "Goal, notes, links…"; no.value = p.notes || ""; no.style.marginTop = "8px"; no.onchange = () => upd(p.id, { notes: no.value });
+  const r = el("div", "row");
+  const dw = el("div"); const du = el("input"); du.type = "date"; du.value = p.due || ""; du.onchange = () => upd(p.id, { due: du.value || null });
+  dw.append(el("label", "", "Target date"), du); dw.style.flex = "1";
+  r.append(dw);
+  const a = el("div", "row");
+  if (sm.next && !p.done) {
+    const nx = el("button", "btn sm", sm.next.day === todayStr() ? "☀ Next step is on Today" : "☀ Do next step today");
+    nx.disabled = sm.next.day === todayStr(); nx.onclick = () => { schedule(sm.next, todayStr()); toast("Added to Today: " + sm.next.title); };
+    a.append(nx);
+  }
+  const sp = el("span"); sp.style.flex = "1"; a.append(sp);
+  const fin = el("button", "btn sm", p.done ? "Reopen" : "✓ Finish");
+  fin.onclick = () => { const done = !p.done; upd(p.id, { done, doneAt: done ? Date.now() : null }); if (done) toast(`Project complete! +10 XP 🏆`, true); };
+  const del = el("button", "btn sm", "Delete"); del.style.color = "var(--hi)";
+  del.onclick = () => { if (!confirm(`Delete “${p.title}” and all its steps?`)) return; const n = Date.now(); S.tasks.forEach((t) => { if (isTask(t) && projectOf(t) === p.id) Object.assign(t, { deleted: true, updatedAt: n }); }); upd(p.id, { deleted: true }); S.view = "projects"; render(); };
+  a.append(fin, del);
+  card.append(bar, m, no, r, a, el("p", "hint", `Ask Claude: “Break down my ${p.title} project in Tasker” to fill in steps.`));
+  const roots = sm.mine.filter((t) => t.projectId === p.id && !t.parentId).sort((x, y) => x.order - y.order);
+  if (!roots.length) list.append(el("li", "empty", "No steps yet. Add them below, or ask Claude to break it down."));
+  roots.forEach((t) => list.append(row(t, false, "project")));
+}
 function go(v) { S.view = v; S.openId = null; if (v === "day") S.day = todayStr(); say(""); render(); scrollTo(0, 0); }
 document.querySelectorAll("nav button").forEach((b) => (b.onclick = () => go(b.dataset.v)));
+$("#back").onclick = () => { S.view = "projects"; S.openId = null; render(); };
 $("#prevDay").onclick = () => { S.day = addDays(S.day, -1); S.openId = null; render(); };
 $("#nextDay").onclick = () => { S.day = addDays(S.day, 1); S.openId = null; render(); };
 $("#jump").onclick = () => { S.day = todayStr(); render(); };
