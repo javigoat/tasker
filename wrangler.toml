@@ -1,0 +1,11 @@
+# Lets Cloudflare deploy the Worker even when the build's root directory is the repo root.
+name = "tasker"
+main = "worker/src/index.js"
+compatibility_date = "2026-11-01"
+
+[[kv_namespaces]]
+binding = "TASKS"
+id = "a5ee016e926546b98e8d668f5045a336"
+
+[vars]
+MODEL = "claude-haiku-5-5"
