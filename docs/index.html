@@ -135,6 +135,12 @@ const $ = (s) => document.querySelector(s);
 const S = { tasks: load(), view: "today", openId: null, busy: null, ai: localStorage.getItem("tasker.ai") === "1" };
 
 function load() { try { return JSON.parse(localStorage.getItem(LS)) || []; } catch { return []; } }
+function cleanUrl(u) {
+  u = (u || "").trim().replace(/\s+/g, "");
+  if (!u) return "";
+  if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+  try { return new URL(u).origin; } catch { return u; }
+}
 function cfg() { try { return JSON.parse(localStorage.getItem(CFG)) || {}; } catch { return {}; } }
 const todayStr = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 const live = () => S.tasks.filter((t) => !t.deleted);
@@ -161,8 +167,12 @@ function commit() { localStorage.setItem(LS, JSON.stringify(S.tasks)); render();
 async function api(path, opts = {}) {
   const c = cfg();
   if (!c.url || !c.token) throw new Error("Connect your Worker in Settings (gear icon) to use Claude.");
-  const r = await fetch(c.url.replace(/\/+$/, "") + path, { ...opts, headers: { authorization: "Bearer " + c.token, "content-type": "application/json" } });
+  const base = cleanUrl(c.url);
+  let r;
+  try { r = await fetch(base + path, { ...opts, headers: { authorization: "Bearer " + c.token, "content-type": "application/json" } }); }
+  catch { throw new Error(`Couldn't reach ${base}. Check the Worker URL (open it in Safari — it should show {"ok":true}).`); }
   const d = await r.json().catch(() => ({}));
+  if (r.status === 401) throw new Error("Connected, but the app token doesn't match APP_TOKEN in Cloudflare.");
   if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
   return d;
 }
@@ -371,10 +381,10 @@ document.querySelectorAll("nav button").forEach((b) => (b.onclick = () => { S.vi
 const dlg = $("#settings");
 $("#gear").onclick = () => { const c = cfg(); $("#sUrl").value = c.url || ""; $("#sTok").value = c.token || ""; $("#sOut").textContent = ""; dlg.showModal(); };
 $("#sClose").onclick = () => dlg.close();
-$("#sSave").onclick = () => { localStorage.setItem(CFG, JSON.stringify({ url: $("#sUrl").value.trim(), token: $("#sTok").value.trim() })); dlg.close(); pull().then(push); };
+$("#sSave").onclick = () => { localStorage.setItem(CFG, JSON.stringify({ url: cleanUrl($("#sUrl").value), token: $("#sTok").value.trim() })); dlg.close(); pull().then(push); };
 $("#sTest").onclick = async () => {
   const keep = localStorage.getItem(CFG);
-  localStorage.setItem(CFG, JSON.stringify({ url: $("#sUrl").value.trim(), token: $("#sTok").value.trim() }));
+  localStorage.setItem(CFG, JSON.stringify({ url: cleanUrl($("#sUrl").value), token: $("#sTok").value.trim() }));
   try { const d = await api("/tasks"); $("#sOut").textContent = `✅ Connected — ${d.tasks.filter((t) => !t.deleted).length} tasks on the server. In-app AI: ${d.ai ? "on" : "off (use Claude via the connector)"}.`; }
   catch (e) { $("#sOut").textContent = "❌ " + e.message; }
   finally { keep ? localStorage.setItem(CFG, keep) : localStorage.removeItem(CFG); }
