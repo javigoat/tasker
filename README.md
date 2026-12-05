@@ -1,6 +1,6 @@
 # Tasker
 
-A phone-first task app that Claude can run for you:
+A phone-first, arcade-styled task app that Claude can run for you (neon theme, particle bursts, combos, level-up screen and 8-bit sounds — mute in the Reward Shop):
 - **Brain dump → tasks**: type or ramble, Claude turns it into clean tasks with priorities, due dates and steps
 - **Break down**: split any task into small next steps
 - **Plan my day**: Claude picks today's list, must-dos first
