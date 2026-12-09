@@ -210,6 +210,7 @@ const MCP_INSTRUCTIONS = [
   "Plan a day: list open and someday tasks, pick a realistic list (at most 7, must-dos first, free-time items only if they have spare time), call plan_day (pass date for days other than today), then explain the plan in 1-2 sentences.",
   "Think it through (maybe items): write a short brief — why, why not, effort, smallest first step, one deciding question — and save it with update_task notes (append; keep existing notes).",
   "Projects are big multi-step goals (e.g. launch an app, get an attending job). Create one with add_project, then add its steps with add_tasks using project_id (or project with the project's name); steps can have their own steps via parent_id (any depth), e.g. Get job → Texas license → each license step. Give every step points. Leaf steps are the actionable ones. Use list_projects to see progress and next steps, and list_tasks with project_id to see a project's full tree. Mark a project done with update_project done=true (+10 XP bonus). Projects have their own Plan / Free time / Maybe: a project step's list puts it in one (e.g. an unsure Moonward feature idea = add_tasks with the project and list maybe); progress and the next step count only Plan steps. Step order follows the project's sort (smart, priority or custom); reorder with update_task after_id, nest or un-nest with parent_id. To split a step into its own project: add_project, move each of its sub-steps with update_task project_id, then delete the old step. Merge with update_project merge_into. Plan steps without a day/due get estimated dates (eta≈) from the project's pace; set day/due to pin a date. Points measure the user's effort only: for steps that depend on someone else (board approvals, verifications, mail, background checks, processing queues, shipping) set wait_days to a realistic duration (look it up if unsure) — the wait counts from when the previous step finished and holds up the steps after it in the same list. Put a waiting chain under its own parent step so other work can continue in parallel.",
+  "If they say they already did something on an earlier day (forgot to check it off), use done_on with that date so it lands in that day's history and keeps their streak; for new things they did, add_tasks with done_on. ",
   "get_stats shows level, XP, streak and diamonds (💎, spent on rewards) if they ask how they're doing.",
   "Keep replies short and confirm what changed.",
 ].join(" ");
@@ -405,6 +406,7 @@ const MCP_TOOLS = [
               parent_id: { type: "string" }, project_id: { type: "string" }, list: LIST_ENUM,
               project: { type: "string", description: "Project name, instead of project_id (e.g. \"Launch Moonward\")" },
               wait_days: { type: "number", description: "For waiting steps (approvals, mail, processing): realistic calendar days it takes" },
+              done_on: { type: "string", description: "Log it as already done on this date (YYYY-MM-DD, today or earlier)" },
             },
             required: ["title"],
           },
@@ -427,6 +429,7 @@ const MCP_TOOLS = [
         project: { type: "string", description: "Project name, instead of project_id" },
         parent_id: { type: "string", description: "Nest under another step (any depth); \"\" makes it a top-level step of its project" },
         wait_days: { type: "number", description: "Make it a waiting step taking this many calendar days (0 = normal step)" },
+        done_on: { type: "string", description: "Mark it done on a past date (YYYY-MM-DD) — e.g. they forgot to check it off yesterday. Also fixes the completion date of a done task." },
         after_id: { type: "string", description: "Reorder: place right after this sibling (\"\" = first). Switches the project to custom order" },
       },
       required: ["id"],
@@ -613,6 +616,7 @@ async function callTool(env, name, a = {}) {
         })
       );
       for (const t of added) if (t.day) t.list = "active";
+      items.forEach((x, i) => { if (okDate(x.done_on) && x.done_on <= today) { added[i].done = true; added[i].doneAt = x.done_on === today ? Date.now() : new Date(x.done_on + "T18:00:00Z").getTime(); added[i].logged = x.done_on !== today; } });
       for (const t of added) {
         if (t.projectId && !tasks.some((r) => isProject(r) && r.id === t.projectId)) throw new Error(`No project with id ${t.projectId}. Call list_projects.`);
         if (t.parentId && !tasks.some((r) => isTask(r) && r.id === t.parentId)) throw new Error(`No task with id ${t.parentId} to nest under.`);
@@ -659,6 +663,7 @@ async function callTool(env, name, a = {}) {
       if (a.today !== undefined || a.day !== undefined) t.today = false;
       if (t.day) t.list = "active";
       if (a.done !== undefined) { t.done = !!a.done; t.doneAt = a.done ? Date.now() : null; }
+      if (okDate(a.done_on) && a.done_on <= today) { t.done = true; t.doneAt = a.done_on === today ? Date.now() : new Date(a.done_on + "T18:00:00Z").getTime(); t.logged = a.done_on !== today; }
       t.updatedAt = Date.now();
       return `Updated: ${t.title}${t.done ? ` (done, +${t.points || 1} XP)` : ""}`;
     });

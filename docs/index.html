@@ -719,6 +719,13 @@ $("#addPlain").onclick = () => {
     add(lines.map((title, i) => mk({ kind: "project", title, order: n + i, points: undefined, list: undefined })));
     $("#dump").value = ""; return;
   }
+  if (S.view === "day" && S.day < todayStr()) {
+    const ts = pastTs(S.day), before = stats().level;
+    add(lines.map((title, i) => mk({ title, order: n + i, list: "active", day: S.day, done: true, doneAt: ts + i, logged: true })));
+    $("#dump").value = ""; FX.complete(1);
+    const s = stats(); if (s.level > before) levelUpScreen(s.level); else toast(`Logged ${lines.length} done ${dayName(S.day)}`);
+    return;
+  }
   const day = S.view === "day" ? (S.day < todayStr() ? todayStr() : S.day) : null;
   const projectId = S.view === "project" ? S.projectId : null;
   const plist = projectId ? ({ plan: "active", someday: "someday", maybe: "maybe" }[S.ptab || "plan"] || "active") : list;
@@ -763,8 +770,20 @@ async function think(t, btn) {
     upd(t.id, { notes: (t.notes ? t.notes.trim() + "\n\n" : "") + brief });
   });
 }
+// Mark a task done on an earlier day (forgot to tap it). Counts toward that day's history, XP and streak.
+const pastTs = (d) => { const x = new Date(d + "T12:00"); return x.getTime(); };
+function completeOn(t, d, ev) {
+  const before = stats().level, beforeStreak = stats().streak;
+  upd(t.id, { done: true, doneAt: pastTs(d), logged: true });
+  const r = ev && ev.currentTarget ? ev.currentTarget.getBoundingClientRect() : { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0 };
+  const x = r.left + r.width / 2, y = r.top;
+  FX.complete(1); burst(x, y, ["#39ff88", "#3ddcff", "#b44bff"], 10); floatText(x, y - 6, `+${pts(t)} XP`);
+  const s = stats();
+  if (s.level > before) setTimeout(() => levelUpScreen(s.level), 300);
+  else toast(`Logged as done ${dayName(d).toLowerCase() === "today" ? "today" : dayName(d)}${s.streak > beforeStreak ? ` · 🔥 streak ${s.streak}` : ""}`);
+}
 function toggle(t, ev) {
-  const done = !t.done, before = stats().level;
+  const done = !t.done, before = stats().level; if (t.logged) t.logged = false;
   const r = ev && ev.currentTarget ? ev.currentTarget.getBoundingClientRect() : { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0 };
   const x = r.left + r.width / 2, y = r.top + r.height / 2;
   upd(t.id, { done, doneAt: done ? Date.now() : null });
@@ -787,7 +806,7 @@ function schedule(t, day) { upd(t.id, { day, list: day ? "active" : L(t) }); }
 
 // ---------- render ----------
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-function chip(label, on, fn, cls = "") { const b = el("button", "chip " + cls + (on ? " on" : ""), label); b.onclick = fn; return b; }
+function chip(label, on, fn, cls = "") { const b = el("button", "chip " + cls + (on ? " on" : ""), label); b.onclick = (e) => fn(e); return b; }
 
 function row(t, sub, ctx, flat) {
   const li = el("li", "task" + (t.done ? " done" : "")); li.dataset.id = t.id;
@@ -817,7 +836,7 @@ function row(t, sub, ctx, flat) {
     const par = t.parentId && byId(t.parentId);
     if (par) meta.append(el("span", "", "step of " + par.title));
     else if (L(t) !== "active") meta.append(el("span", "", LISTS[L(t)]));
-    if (t.doneAt) meta.append(el("span", "", new Date(t.doneAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })));
+    if (t.doneAt) meta.append(el("span", "", t.logged ? "logged later" : new Date(t.doneAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })));
   }
   b.append(meta);
   b.onclick = () => { S.openId = S.openId === t.id ? null : t.id; render(); };
@@ -846,6 +865,20 @@ function editor(t, sub, ctx) {
   w.append(ti, no);
   w.append(el("label", "", "Effort (points)"));
   const pc = el("div", "chips"); POINTS.forEach((p) => pc.append(chip("⚡" + PTS_LABEL[p], pts(t) === p, () => upd(t.id, { points: p })))); w.append(pc);
+  if (!t.done) {
+    w.append(el("label", "", "Already done? Mark it done on…"));
+    const dn = el("div", "chips");
+    dn.append(chip("Yesterday", false, (e) => completeOn(t, addDays(t0, -1), e)), chip("2 days ago", false, (e) => completeOn(t, addDays(t0, -2), e)));
+    const dd = el("input"); dd.type = "date"; dd.max = t0; dd.style.cssText = "width:auto;flex:1 1 140px;padding:5px 8px"; dd.setAttribute("aria-label", "Done on date");
+    dd.onchange = () => { if (dd.value && dd.value <= t0) completeOn(t, dd.value); };
+    dn.append(dd); w.append(dn);
+  }
+  if (t.done) {
+    w.append(el("label", "", "Completed on"));
+    const cd = el("input"); cd.type = "date"; cd.max = t0; cd.value = t.doneAt ? dateOf(t.doneAt) : t0; cd.style.maxWidth = "200px";
+    cd.onchange = () => { if (cd.value && cd.value <= t0) { upd(t.id, { doneAt: cd.value === t0 ? Date.now() : pastTs(cd.value), logged: cd.value !== t0 }); toast("Completion date updated"); } };
+    w.append(cd);
+  }
   if (!t.done) {
     w.append(el("label", "", "Do on"));
     const dc = el("div", "chips");
@@ -924,7 +957,7 @@ const EMPTY = {
   inbox: "No open tasks. Nice.",
   someday: "Nothing here. Low-stakes extras go here (sell the spare fridge, etc.).",
   maybe: "No maybes. Undecided ideas go here (that certification, etc.).",
-  done: "Nothing completed yet.",
+  done: "Nothing completed yet. Forgot to check something off? Open it and use “Mark it done on…”.",
 };
 function groupLabel(list, text, cls) { list.append(el("li", "group" + (cls ? " " + cls : ""), text)); }
 function render() {
@@ -945,11 +978,13 @@ function render() {
   $("#planCard").style.display = future && S.ai ? "" : "none";
   $("#planHint").style.display = future && !S.ai ? "" : "none";
   $("#planHintTxt").textContent = `To plan ${S.day === t0 ? "your day" : dayName(S.day).toLowerCase()}, ask Claude: “Plan ${S.day === t0 ? "my day" : dayName(S.day, true)} in Tasker — I’m post-call, 2 free hours.”`;
-  $("#dumpCard").style.display = v === "done" || (isDay && S.day < t0) ? "none" : "";
+  $("#dumpCard").style.display = v === "done" ? "none" : "";
   $("#addAi").style.display = S.ai ? "" : "none";
   $("#aiHint").style.display = S.ai ? "none" : "";
   $("#dump").placeholder = v === "projects" ? "New project (e.g. Launch Moonward), one per line" : proj ? "Add steps, one per line" : v === "someday" ? "Add free-time stuff, one per line" : v === "maybe" ? "Add ideas you're unsure about, one per line"
+    : isDay && S.day < t0 ? `Log things you finished ${dayName(S.day, true)}, one per line`
     : isDay ? `Add tasks for ${dayName(S.day).toLowerCase() === "today" ? "today" : dayName(S.day)}, one per line` : "Brain dump — one task per line";
+  $("#addPlain").textContent = isDay && S.day < t0 ? "Log as done" : "Add lines";
   // Day/Tasks show regular top-level tasks plus any dated project step (flat).
   const dated = (t) => projectOf(t) && !t.done && eff(t) && kids(t.id).every((k) => k.done);
   const dayPool = all.filter((t) => (!t.parentId && !t.projectId) || dated(t));
@@ -977,7 +1012,7 @@ function render() {
     const openRows = dayPool.filter((t) => onDay(t, S.day)).sort((a, b) => (a.day ? 0 : 1) - (b.day ? 0 : 1) || a.order - b.order);
     const doneRows = all.filter((t) => t.done && t.doneAt && dateOf(t.doneAt) === S.day).sort((a, b) => b.doneAt - a.doneAt);
     if (!openRows.length && !doneRows.length) list.append(el("li", "empty",
-      S.day < t0 ? "Nothing was completed this day." : S.day === t0 ? "Nothing on today. Tap ☀ on tasks to pull them in, or ask Claude to plan your day." : "Nothing planned yet. Add tasks above, or set “Do on” for any task."));
+      S.day < t0 ? "Nothing logged for this day. Forgot something? Log it above, or open any task and use “Mark it done on…”." : S.day === t0 ? "Nothing on today. Tap ☀ on tasks to pull them in, or ask Claude to plan your day." : "Nothing planned yet. Add tasks above, or set “Do on” for any task."));
     if (S.day < t0 && doneRows.length) groupLabel(list, `Completed · ⚡${s.ptsOn(S.day)}`);
     openRows.forEach((t) => list.append(row(t, false, "day", !!projectOf(t))));
     if (S.day >= t0 && doneRows.length) groupLabel(list, `Done ${S.day === t0 ? "today" : ""} · ⚡${s.ptsOn(S.day)}`);
